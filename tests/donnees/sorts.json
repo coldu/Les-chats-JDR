@@ -1,0 +1,23 @@
+{
+ "_source": "Données FACTICES pour les tests (aucun contenu sous licence).",
+ "sorts": [
+  {
+   "id": "trait-test",
+   "nom": "Trait test",
+   "niv": 0,
+   "ecole": "Évocation",
+   "classes": [
+    "magicien"
+   ]
+  },
+  {
+   "id": "boule-test",
+   "nom": "Boule test",
+   "niv": 3,
+   "ecole": "Évocation",
+   "classes": [
+    "magicien"
+   ]
+  }
+ ]
+}

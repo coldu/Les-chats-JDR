@@ -1,7 +1,7 @@
 // Connexion, liste « Mes chats », compte et combat vu par les joueurs.
 import { store } from './store.js';
 import { NOM_CAMPAGNE } from './config.js';
-import { etatPV, ETATS_RESUMES, race } from './data.js';
+import { etatPV, ETATS_RESUMES, race, urlContenu } from './data.js';
 import { actions, barrePV, esc, go, imgRace, nbMorts, nomClasse, render, S, shell, statutBadge, toast } from './ui.js';
 
 export function viewLogin() {
@@ -14,13 +14,13 @@ export function viewLogin() {
     ${demo ? `
       <div class="card">
         <label class="field"><span>Ton prénom ou pseudo</span><input type="text" id="demoName" autocomplete="nickname" placeholder="ex. Camille"></label>
-        <label class="row" style="margin-bottom:1rem;cursor:pointer"><input type="checkbox" id="demoMD"> <span>Je suis le MD</span></label>
+        <label class="row mb-10 pointeur"><input type="checkbox" id="demoMD"> <span>Je suis le MD</span></label>
         <button class="btn primary block" data-act="demoLogin">Entrer</button>
       </div>
-      <p class="muted small" style="margin-top:1rem;text-align:center">Mode démo : les fiches restent dans ce navigateur.<br>Renseigne Firebase dans <code>js/config.js</code> pour les partager.</p>
+      <p class="muted small mt-10 centre">Mode démo : les fiches restent dans ce navigateur.<br>Renseigne Firebase dans <code>js/config.js</code> pour les partager.</p>
     ` : `
       ${store.emailLinkPending ? `
-      <div class="card" style="margin-bottom:1rem">
+      <div class="card mb-10">
         <p>Confirme l'adresse e-mail à laquelle tu as reçu le lien :</p>
         <label class="field"><span>E-mail</span><input type="email" id="confirmEmail" autocomplete="email" inputmode="email"></label>
         <button class="btn gold block" data-act="confirmEmail">Me connecter</button>
@@ -31,13 +31,13 @@ export function viewLogin() {
       </button>
       <div class="ou"><span>ou</span></div>
       ${S.emailSent ? `
-      <div class="card"><p style="margin:0">📬 Un lien de connexion a été envoyé à <b>${esc(S.emailSent)}</b>.<br><span class="muted small">Ouvre-le sur cet appareil. Pense à regarder dans les indésirables.</span></p>
-        <button class="btn ghost sm" style="margin-top:.6rem" data-act="emailAgain">Changer d'adresse</button></div>` : `
+      <div class="card"><p class="m-0">📬 Un lien de connexion a été envoyé à <b>${esc(S.emailSent)}</b>.<br><span class="muted small">Ouvre-le sur cet appareil. Pense à regarder dans les indésirables.</span></p>
+        <button class="btn ghost sm mt-6" data-act="emailAgain">Changer d'adresse</button></div>` : `
       <div class="card">
         <label class="field"><span>Connexion par e-mail, sans mot de passe</span><input type="email" id="loginEmail" autocomplete="email" inputmode="email" placeholder="ton.adresse@exemple.fr"></label>
         <button class="btn block" data-act="emailLogin">✉ Recevoir un lien de connexion</button>
       </div>`}
-      <p class="muted small" style="margin-top:1rem;text-align:center">Ta fiche est enregistrée en ligne : tu la retrouves sur n'importe quel appareil.</p>
+      <p class="muted small mt-10 centre">Ta fiche est enregistrée en ligne : tu la retrouves sur n'importe quel appareil.</p>
     `}
   </div>`;
 }
@@ -63,16 +63,16 @@ export function viewList() {
   const mine = S.cats.filter((c) => c.ownerUid === S.user.uid);
   const body = !S.loaded ? '<p class="empty">Chargement…</p>' : `
     ${store.mode === 'firebase' && !S.user.hasName ? nameCard('Comment veux-tu qu\'on t\'appelle ?') : ''}
-    ${S.combatPub?.actif ? '<a class="card combat-bandeau" href="#/combat">⚔ <b>Combat en cours</b> · round ' + S.combatPub.round + ' — voir l\'initiative ›</a>' : ''}
+    ${S.combatPub?.actif ? `<a class="card combat-bandeau" href="#/combat">⚔ <b>Combat en cours</b> · round ${S.combatPub.round} — voir l'initiative ›</a>` : ''}
     <div class="section-title" style="margin-top:.25rem"><h2>Bonjour ${esc(S.user.name.split(' ')[0])}</h2></div>
     ${mine.length ? `<div class="stack">${mine.map((c) => catCard(c)).join('')}</div>` : `
       <div class="card empty"><div class="big">🐾</div><p>Tu n'as pas encore de chat.<br>Bast attend son nouveau Gardien.</p></div>`}
-    <button class="btn primary block" style="margin-top:1rem" data-act="nouveau">＋ Créer un chat</button>`;
+    <button class="btn primary block mt-10" data-act="nouveau">＋ Créer un chat</button>`;
   return shell({ title: 'Mes chats', body });
 }
 
 export const nameCard = (titre) => `
-  <div class="card" style="margin-bottom:1rem">
+  <div class="card mb-10">
     <label class="field"><span>${titre}</span><input type="text" id="displayName" value="${esc(S.user.hasName === false ? '' : S.user.name)}" placeholder="Prénom ou pseudo" autocomplete="nickname"></label>
     <button class="btn sm primary" data-act="saveName">Enregistrer</button>
   </div>`;
@@ -87,19 +87,19 @@ export function viewCombatJoueur() {
       <div class="grow"><span class="muted small">Au tour de</span><div class="tour-de">${esc(cb.combattants[cb.tour]?.nom || '—')}</div></div>
     </div>
     ${(cb.compteurs || []).map((x) => `<div class="card cpt ${x.val >= x.max ? 'plein' : ''}" style="margin-top:.6rem"><span class="grow"><b>⏳ ${esc(x.nom)}</b><div class="cpt-cases">${Array.from({ length: x.max }, (_, i) => `<span class="${i < x.val ? 'on' : ''}"></span>`).join('')}</div></span><b>${x.val}/${x.max}</b></div>`).join('')}
-    <div class="stack" style="margin-top:.8rem">${cb.combattants.map((k, i) => {
+    <div class="stack mt-8">${cb.combattants.map((k, i) => {
       const moi = k.type === 'chat' && mes.has(k.catId);
       const ratio = k.type === 'chat' ? Math.max(0, k.pv / (k.max || 1)) : null;
       return `<div class="card combattant ${k.type} ${i === cb.tour ? 'actif' : ''} ${moi ? 'moi' : ''} ${k.type === 'monstre' && k.etat === 'Hors de combat' ? 'ko' : ''}">
-        <div class="row" style="flex-wrap:nowrap;gap:.7rem">
+        <div class="row nowrap gap-7">
           <span class="cbt-init" title="Ordre de passage">${i + 1}</span>
-          <img loading="lazy" decoding="async" class="cbt-portrait" src="${esc(k.img || 'assets/inconnu.svg')}" alt="">
+          <img loading="lazy" decoding="async" class="cbt-portrait" src="${esc(urlContenu(k.img, true) || 'assets/inconnu.svg')}" alt="">
           <span class="grow"><b>${esc(k.nom)}</b>${moi ? ' <span class="badge chat">toi</span>' : ''}<br>
             <span class="muted small">${k.type === 'chat' ? `PV ${k.pv}/${k.max}${k.temp ? ` <span class="gold">+${k.temp} temp.</span>` : ''}${k.humain ? ' · 🧍' : ' · 🐈'}` : esc(k.etat)}</span></span>
           ${moi ? `<a class="btn sm" href="#/chat/${k.catId}">Ma fiche</a>` : ''}
         </div>
         ${ratio != null ? barrePV(k.max || 1, Math.max(0, k.pv), k.temp || 0) : ''}
-        ${(k.etats || []).length ? `<div class="chips" style="margin-top:.4rem">${k.etats.map((x) => `<span class="chip on" title="${esc(ETATS_RESUMES[x] || '')}">${esc(x)}</span>`).join('')}</div>` : ''}
+        ${(k.etats || []).length ? `<div class="chips mt-4">${k.etats.map((x) => `<span class="chip on" title="${esc(ETATS_RESUMES[x] || '')}">${esc(x)}</span>`).join('')}</div>` : ''}
       </div>`;
     }).join('')}</div>`;
   return shell({ title: '⚔ Combat', back: S.user?.isMD ? '#/panel' : undefined, body });
@@ -113,12 +113,12 @@ export function viewCompte() {
       <button class="btn block" data-act="logout">Se déconnecter</button>
     </div>
     ${nameCard('Nom affiché (pour le MD et sur tes fiches)')}
-    ${S.user.isMD ? `<div class="card"><h3>Panneau du MD</h3><p class="muted small" style="margin:.4rem 0 .8rem">Lien direct : <code>${esc(location.origin)}/md</code></p><a class="btn block gold" href="#/panel">Ouvrir le panneau</a></div>` : ''}
+    ${S.user.isMD ? `<div class="card"><h3>Panneau du MD</h3><p class="muted small m-4-8">Lien direct : <code>${esc(location.origin)}/md</code></p><a class="btn block gold" href="#/panel">Ouvrir le panneau</a></div>` : ''}
     <div class="card">
       <h3>À propos</h3>
-      <p class="muted small" style="margin-top:.4rem">${esc(NOM_CAMPAGNE)} — création de Gardiens félins pour D&D 2024 (règles maison de la campagne).
+      <p class="muted small mt-4">${esc(NOM_CAMPAGNE)} — création de Gardiens félins pour D&D 2024 (règles maison de la campagne).
       ${store.mode === 'demo' ? '<br><br><b class="gold">Mode démo</b> : les fiches sont stockées dans ce navigateur uniquement.' : ''}</p>
-      <p class="muted small" style="margin:0">Astuce : ajoute l'appli à ton écran d'accueil depuis le menu du navigateur.</p>
+      <p class="muted small m-0">Astuce : ajoute l'appli à ton écran d'accueil depuis le menu du navigateur.</p>
     </div>`;
   return shell({ title: 'Compte', body });
 }
@@ -138,23 +138,28 @@ export const MSG_AUTH = {
 export const msgAuth = (e) => MSG_AUTH[e?.code] ? `${MSG_AUTH[e.code]} (${e.code})` : (e?.code || e?.message || 'erreur inconnue');
 
 Object.assign(actions, {
-  async googleLogin() { try { await store.signIn(); } catch (e) { console.error(e); toast('Connexion impossible : ' + (e.code || e.message)); } },
+  async googleLogin() { try { await store.signIn(); } catch (e) { console.error(e); toast(`Connexion impossible : ${e.code || e.message}`); } },
   async demoLogin() {
     const n = document.getElementById('demoName').value.trim();
     if (!n) return toast('Indique un prénom.');
     await store.signInDemo(n, document.getElementById('demoMD').checked);
   },
-  async logout() { await store.signOut(); go('#/'); },
+  async logout() {
+    // Contenu sous licence gardé hors ligne par le service worker : effacé à la déconnexion
+    if (window.caches) await caches.delete('gardiens-contenu').catch(() => {});
+    await store.signOut();
+    go('#/');
+  },
   async emailLogin() {
     const email = document.getElementById('loginEmail').value.trim();
     if (!/^\S+@\S+\.\S+$/.test(email)) return toast('Adresse e-mail invalide.');
     try { await store.sendEmailLink(email); S.emailSent = email; render(); }
-    catch (e) { console.error(e); toast('Envoi impossible : ' + msgAuth(e)); }
+    catch (e) { console.error(e); toast(`Envoi impossible : ${msgAuth(e)}`); }
   },
   emailAgain() { S.emailSent = null; render(); },
   async confirmEmail() {
     const email = document.getElementById('confirmEmail').value.trim();
-    try { await store.confirmEmailLink(email); } catch (e) { console.error(e); toast('Lien invalide ou expiré : ' + msgAuth(e)); }
+    try { await store.confirmEmailLink(email); } catch (e) { console.error(e); toast(`Lien invalide ou expiré : ${msgAuth(e)}`); }
   },
   async saveName() {
     const n = document.getElementById('displayName').value.trim();

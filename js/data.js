@@ -1,39 +1,84 @@
-// Données de jeu : chargées depuis data/*.json au démarrage.
-// Tous générés depuis le vault (le canon) par outils/sync-vault.py : ne pas les modifier à la main.
-const charger = (f) => fetch(new URL(`../data/${f}.json`, import.meta.url), { cache: 'no-cache' })
-  .then((r) => { if (!r.ok) throw new Error(`data/${f}.json : ${r.status}`); return r.json(); });
-const [dRaces, dOrigines, dSocle, dClasses, dComp, dRegles, dObjets, dSorts, dOptions] = await Promise.all(
-  ['races', 'origines', 'socle', 'classes', 'competences', 'regles', 'objets', 'sorts', 'options'].map((f) => charger(f).catch((e) => { if (f !== 'options') throw e; return {}; })),
-);
-// Dons, manifestations occultes, manœuvres (02 - Règles/Dons, Manifestations occultes, Manœuvres)
-export const DONS = dOptions.dons || [];
-export const MANIFESTATIONS = dOptions.manifestations || [];
-export const MANOEUVRES = dOptions.manoeuvres || [];
-export const SORTS = dSorts.sorts;
-export const OBJETS = dObjets;
-export const ETATS_RESUMES = dRegles.etatsResumes || {};
+// Données de jeu (générées depuis le vault par outils/sync-vault.py : ne pas les modifier à la main).
+// Chargées APRÈS la connexion par chargerDonnees(base) : en ligne, elles sont sous un chemin secret
+// (contenu/<clé>/, voir outils/contenu.py) que seules les personnes connectées peuvent lire ;
+// en démo locale, base = '' (dossier data/). Les exports ci-dessous sont remplis à ce moment-là.
+export let BASE = ''; // dossier du contenu sous licence (données et images)
+export let DONS;
+export let MANIFESTATIONS;
+export let MANOEUVRES;
+export let SORTS;
+export let OBJETS;
+export let ETATS_RESUMES;
+export let CARACS;
+export let COMPETENCES;
+export let RACES;
+export let SOCLE;
+export let ORIGINES;
+export let RACES_PAR_ORIGINE;
+export let CLASSES;
+export let SOURCES;
+export let SOUS_CLASSES;
+export let CARAC_SORTS_CLASSE;
+export let SAUVEGARDES_CLASSE;
+export let COUT_POINTS;
+export let BUDGET_POINTS;
+export let TYPES_DEGATS;
+export let TYPES_ARMURE;
+export let PRESETS_RESSOURCES;
+export let ETATS;
+export let TABLE_FP;
+export let NIVEAUX_XP;
+let MAGIE = {};
+export let COUT_PM = {};
+let chargees = false;
+export const donneesChargees = () => chargees;
 
-export const CARACS = dComp.caracs;
-export const COMPETENCES = dComp.competences;
-// Traits : usages 'bm' = bonus de maîtrise par repos long, nombre = fixe, null = illimité ; forme 'chat' ou 'deux'
-export const RACES = dRaces.races;
-export const SOCLE = dSocle.socle;
-export const ORIGINES = dOrigines.origines;
-export const RACES_PAR_ORIGINE = dOrigines.racesParOrigine;
-export const CLASSES = dClasses.classes;
-export const SOURCES = dClasses.sources;
-export const SOUS_CLASSES = dClasses.sousClasses;
-export const CARAC_SORTS_CLASSE = dClasses.caracSorts;
-export const SAUVEGARDES_CLASSE = dClasses.sauvegardes;
-const MAGIE = dClasses.magie;
-export const COUT_POINTS = dRegles.coutPoints;
-export const BUDGET_POINTS = dRegles.budgetPoints;
-export const TYPES_DEGATS = dRegles.typesDegats;
-export const TYPES_ARMURE = dRegles.typesArmure;
-export const PRESETS_RESSOURCES = dRegles.presetsRessources;
-export const ETATS = dRegles.etats;
-export const TABLE_FP = dRegles.tableFp;
-export const NIVEAUX_XP = dRegles.niveauxXp; // [[niveau, PX cumulés]]
+export async function chargerDonnees(base = '') {
+  const charger = (f) => fetch(`${base}data/${f}.json`, { cache: 'no-cache' })
+    .then((r) => { if (!r.ok) throw new Error(`data/${f}.json : ${r.status}`); return r.json(); });
+  const [dRaces, dOrigines, dSocle, dClasses, dComp, dRegles, dObjets, dSorts, dOptions] = await Promise.all(
+    ['races', 'origines', 'socle', 'classes', 'competences', 'regles', 'objets', 'sorts', 'options'].map((f) => charger(f).catch((e) => { if (f !== 'options') throw e; return {}; })),
+  );
+  BASE = base;
+  DONS = dOptions.dons || [];
+  MANIFESTATIONS = dOptions.manifestations || [];
+  MANOEUVRES = dOptions.manoeuvres || [];
+  SORTS = dSorts.sorts;
+  OBJETS = dObjets;
+  ETATS_RESUMES = dRegles.etatsResumes || {};
+  CARACS = dComp.caracs;
+  COMPETENCES = dComp.competences;
+  RACES = dRaces.races;
+  SOCLE = dSocle.socle;
+  ORIGINES = dOrigines.origines;
+  RACES_PAR_ORIGINE = dOrigines.racesParOrigine;
+  CLASSES = dClasses.classes;
+  SOURCES = dClasses.sources;
+  SOUS_CLASSES = dClasses.sousClasses;
+  CARAC_SORTS_CLASSE = dClasses.caracSorts;
+  SAUVEGARDES_CLASSE = dClasses.sauvegardes;
+  COUT_POINTS = dRegles.coutPoints;
+  BUDGET_POINTS = dRegles.budgetPoints;
+  TYPES_DEGATS = dRegles.typesDegats;
+  TYPES_ARMURE = dRegles.typesArmure;
+  PRESETS_RESSOURCES = dRegles.presetsRessources;
+  ETATS = dRegles.etats;
+  TABLE_FP = dRegles.tableFp;
+  NIVEAUX_XP = dRegles.niveauxXp;
+  MAGIE = dClasses.magie;
+  COUT_PM = MAGIE.coutPm || {};
+  _catalogue = null;
+  _profils.clear();
+  chargees = true;
+}
+
+// Adresse d'une image du contenu (races, monstres). vignette : petite version des monstres (en ligne seulement,
+// générée par outils/contenu.py) pour les listes et le combat.
+export function urlContenu(chemin, vignette = false) {
+  if (!chemin || !/^assets\/(races|monstres)\//.test(chemin)) return chemin;
+  if (vignette && BASE && chemin.startsWith('assets/monstres/')) return `${BASE}assets/monstres/vignettes/${chemin.slice(16)}`;
+  return BASE + chemin;
+}
 
 export const wikiUrl = (c) => (c?.wiki ? `https://dnd5e.wikidot.com/${c.wiki}` : null);
 
@@ -59,7 +104,7 @@ export function caracFinale(cat, id) {
   const base = Number(cat.caracs?.[id] ?? 10);
   const bonus = Number(cat.bonusOrigine?.[id] ?? 0);
   const amelio = Number(cat.ameliorations?.[id] ?? 0); // augmentations de caractéristique (montées de niveau)
-  return Math.min(20, base + bonus + amelio) + aj(cat, 'car.' + id);
+  return Math.min(20, base + bonus + amelio) + aj(cat, `car.${id}`);
 }
 
 export function pvMax(cat) {
@@ -130,7 +175,7 @@ export function attaqueDe(cat, w) {
   return { toucher, degats: `${w.des || '1d4'}${dm ? (dm > 0 ? ' + ' : ' − ') + Math.abs(dm) : ''}` };
 }
 
-export const resMax = (cat, r) => Math.max(0, (Number(r.max) || 0) + aj(cat, 'res.' + r.id));
+export const resMax = (cat, r) => Math.max(0, (Number(r.max) || 0) + aj(cat, `res.${r.id}`));
 
 // Liste des traits de race effectifs (avec l'option choisie pour les races ★★★)
 export function traitsDe(cat) {
@@ -147,7 +192,7 @@ export function traitsDe(cat) {
 
 export function usagesMax(trait, niveau, cat) {
   const base = trait.usages === 'bm' ? bm(niveau) : trait.usages || 0;
-  return Math.max(0, base + aj(cat, 'use.' + trait.id));
+  return Math.max(0, base + aj(cat, `use.${trait.id}`));
 }
 
 export function nouveauChat(user) {
@@ -206,7 +251,6 @@ export function sortsStats(cat) {
   return { dd: 8 + b + m + aj(cat, 'ddSorts'), atk: b + m + aj(cat, 'atkSorts') };
 }
 // ── Points de magie (02 - Règles/Points de magie) ──
-export const COUT_PM = MAGIE.coutPm || {};
 const estSousClasseLanceuse = (cat) => (MAGIE.sousClassesLanceuses || []).some(([cl, sc]) => cl === cat.classe && sc === cat.sousClasse);
 export function typeLanceur(cat) {
   if (estSousClasseLanceuse(cat)) return 'tiers';
@@ -230,7 +274,7 @@ export const listeClasseDe = (cat) => (estSousClasseLanceuse(cat) ? 'magicien' :
 export const sauvegardesDe = (cat) => cat.sauvegardes || SAUVEGARDES_CLASSE[cat.classe] || [];
 // Réflexes félins : +2 aux JS de Dextérité en forme de chat
 export const reflexesFelins = (cat, k) => (k === 'dex' && cat.ressources?.forme !== 'humain' ? 2 : 0);
-export const bonusJds = (cat, k) => mod(caracFinale(cat, k)) + (sauvegardesDe(cat).includes(k) ? bm(cat.niveau) : 0) + reflexesFelins(cat, k) + aj(cat, 'jds.' + k);
+export const bonusJds = (cat, k) => mod(caracFinale(cat, k)) + (sauvegardesDe(cat).includes(k) ? bm(cat.niveau) : 0) + reflexesFelins(cat, k) + aj(cat, `jds.${k}`);
 
 // Sauts (règles 2024 : longueur = valeur de Force en pieds, hauteur = 3 + mod. de Force en pieds, avec élan ; 1 pied = 0,3 m).
 // Bond de chat : en forme de chat, pas besoin d'élan et hauteur d'au moins 1,50 m. Bond extraordinaire (Norvégien) : ×3.
@@ -253,7 +297,7 @@ export function niveauComp(cat, k) {
 }
 export function bonusComp(cat, k) {
   const comp = COMPETENCES.find((x) => x.id === k);
-  return mod(caracFinale(cat, comp.carac)) + niveauComp(cat, k) * bm(cat.niveau) + aj(cat, 'comp.' + k);
+  return mod(caracFinale(cat, comp.carac)) + niveauComp(cat, k) * bm(cat.niveau) + aj(cat, `comp.${k}`);
 }
 
 // ---------- FP du groupe et rencontres (voir « Mise à l'échelle des monstres » dans le vault) ----------
@@ -324,13 +368,13 @@ let _catalogue = null;
 export function catalogue() {
   if (_catalogue) return _catalogue;
   const o = OBJETS; const l = [];
-  o.campagne.forEach((x) => l.push({ cat: 'campagne', nom: x.nom, info: `${x.type} · ${x.rarete}`, note: x.resume, ajuste: x.ajuste, rarete: x.rarete }));
-  o.magiques.forEach((x) => l.push({ cat: 'magique', nom: x.nom, info: `${x.type} · ${x.rarete}${x.harmonisation ? ' · harmonisation' : ''}${x.prix ? ` · ${x.prix}` : ''}`, note: x.resume, rarete: x.rarete, harmo: x.harmonisation }));
-  o.armes.forEach((x) => l.push({ cat: 'arme', nom: x.nom, info: `${x.des} ${x.type.toLowerCase()} · ${x.prix}`, note: [x.proprietes !== '—' ? x.proprietes : '', x.prix].filter(Boolean).join(' · '), arme: x }));
-  o.armures.forEach((x) => l.push({ cat: 'armure', nom: x.nom, info: `CA ${x.ca} · ${x.prix}`, note: `CA ${x.ca}${x.discretion !== '—' ? ' · discrétion : désavantage' : ''}`, armure: x }));
-  o.equipement.forEach((x) => l.push({ cat: 'equipement', nom: x.nom, info: `${x.prix}${x.poids ? ` · ${String(x.poids).replace('.', ',')} kg` : ''}`, note: x.note }));
-  o.outils.forEach((x) => l.push({ cat: 'outil', nom: x.nom, info: x.prix, note: '' }));
-  o.herbes.forEach((x) => l.push({ cat: 'herbe', nom: x.nom, info: `${x.type} · ${x.lieu} · ${x.prix}`, note: `${x.preparation} · ${x.type} · ${x.lieu}` }));
+  for (const x of o.campagne) l.push({ cat: 'campagne', nom: x.nom, info: `${x.type} · ${x.rarete}`, note: x.resume, ajuste: x.ajuste, rarete: x.rarete });
+  for (const x of o.magiques) l.push({ cat: 'magique', nom: x.nom, info: `${x.type} · ${x.rarete}${x.harmonisation ? ' · harmonisation' : ''}${x.prix ? ` · ${x.prix}` : ''}`, note: x.resume, rarete: x.rarete, harmo: x.harmonisation });
+  for (const x of o.armes) l.push({ cat: 'arme', nom: x.nom, info: `${x.des} ${x.type.toLowerCase()} · ${x.prix}`, note: [x.proprietes !== '—' ? x.proprietes : '', x.prix].filter(Boolean).join(' · '), arme: x });
+  for (const x of o.armures) l.push({ cat: 'armure', nom: x.nom, info: `CA ${x.ca} · ${x.prix}`, note: `CA ${x.ca}${x.discretion !== '—' ? ' · discrétion : désavantage' : ''}`, armure: x });
+  for (const x of o.equipement) l.push({ cat: 'equipement', nom: x.nom, info: `${x.prix}${x.poids ? ` · ${String(x.poids).replace('.', ',')} kg` : ''}`, note: x.note });
+  for (const x of o.outils) l.push({ cat: 'outil', nom: x.nom, info: x.prix, note: '' });
+  for (const x of o.herbes) l.push({ cat: 'herbe', nom: x.nom, info: `${x.type} · ${x.lieu} · ${x.prix}`, note: `${x.preparation} · ${x.type} · ${x.lieu}` });
   _catalogue = l;
   return l;
 }

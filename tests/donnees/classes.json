@@ -1,0 +1,115 @@
+{
+ "_source": "Données FACTICES pour les tests (aucun contenu sous licence).",
+ "classes": [
+  {
+   "id": "magicien",
+   "nom": "Classe complète",
+   "de": 6,
+   "progression": {
+    "cols": [],
+    "rows": [
+     [
+      "Capacité",
+      "-"
+     ],
+     [
+      "-",
+      "-"
+     ],
+     [
+      "Sous-classe",
+      "-"
+     ],
+     [
+      "Amélioration de caractéristique",
+      "-"
+     ],
+     [
+      "-",
+      "-"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "paladin",
+   "nom": "Classe demi",
+   "de": 10
+  },
+  {
+   "id": "guerrier",
+   "nom": "Classe sans magie",
+   "de": 10
+  },
+  {
+   "id": "artificier",
+   "nom": "Classe artificier",
+   "de": 8
+  }
+ ],
+ "sources": {},
+ "sousClasses": {},
+ "caracSorts": {
+  "magicien": "int",
+  "paladin": "cha"
+ },
+ "sauvegardes": {
+  "magicien": [
+   "int",
+   "sag"
+  ],
+  "guerrier": [
+   "for",
+   "con"
+  ]
+ },
+ "magie": {
+  "lanceursComplets": [
+   "magicien"
+  ],
+  "demiLanceurs": [
+   "paladin"
+  ],
+  "emplacementsComplets": [],
+  "pacte": [],
+  "lanceurs": {
+   "magicien": "complet",
+   "paladin": "demi",
+   "guerrier": "aucun",
+   "artificier": "demi"
+  },
+  "pm": [
+   [
+    4,
+    1
+   ],
+   [
+    6,
+    1
+   ],
+   [
+    14,
+    2
+   ],
+   [
+    17,
+    2
+   ],
+   [
+    27,
+    3
+   ]
+  ],
+  "coutPm": {
+   "1": 2,
+   "2": 3,
+   "3": 5
+  },
+  "sousClassesLanceuses": [
+   [
+    "guerrier",
+    "Sous-classe lanceuse"
+   ]
+  ]
+ }
+}

@@ -1,0 +1,57 @@
+{
+ "_source": "Données FACTICES pour les tests (aucun contenu sous licence).",
+ "caracs": [
+  {
+   "id": "for",
+   "nom": "FOR",
+   "court": "FOR"
+  },
+  {
+   "id": "dex",
+   "nom": "DEX",
+   "court": "DEX"
+  },
+  {
+   "id": "con",
+   "nom": "CON",
+   "court": "CON"
+  },
+  {
+   "id": "int",
+   "nom": "INT",
+   "court": "INT"
+  },
+  {
+   "id": "sag",
+   "nom": "SAG",
+   "court": "SAG"
+  },
+  {
+   "id": "cha",
+   "nom": "CHA",
+   "court": "CHA"
+  }
+ ],
+ "competences": [
+  {
+   "id": "discretion",
+   "nom": "Discrétion",
+   "carac": "dex"
+  },
+  {
+   "id": "perception",
+   "nom": "Perception",
+   "carac": "sag"
+  },
+  {
+   "id": "religion",
+   "nom": "Religion",
+   "carac": "int"
+  },
+  {
+   "id": "arcanes",
+   "nom": "Arcanes",
+   "carac": "int"
+  }
+ ]
+}

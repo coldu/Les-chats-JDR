@@ -25,14 +25,14 @@ export function choixGroupe() {
   const moy = g.cats.length ? g.cats.reduce((a, c) => a + (Number(c.niveau) || 1), 0) / g.cats.length : 0;
   return `
     <div class="card groupe-card">
-      <div class="row" style="flex-wrap:nowrap">
+      <div class="row nowrap">
         <label class="grow small"><span class="muted">Groupe</span>
           <select data-act-change="groupeSrc"><option value="soir" ${(S.groupeSrc || 'soir') === 'soir' ? 'selected' : ''}>Table de ce soir (${lirePresents().size})</option>
           ${[...S.seances].sort((a, b) => (b.date || '').localeCompare(a.date || '')).map((se) => `<option value="${se.id}" ${S.groupeSrc === se.id ? 'selected' : ''}>${esc(se.titre || 'Séance')}${se.date ? ` · ${esc(se.date)}` : ''}</option>`).join('')}</select></label>
         <div class="fp-groupe"><span class="muted small">FP du groupe</span><b>${fg == null ? '—' : fpTxt(fg)}</b></div>
       </div>
-      <p class="muted small" style="margin:.4rem 0 0">${g.cats.length ? `${g.cats.length} Gardien${g.cats.length > 1 ? 's' : ''} · niveau moyen ${String(Math.round(moy * 10) / 10).replace('.', ',')} — ${g.cats.map((c) => esc(c.nom || '?')).join(', ')}` : 'Aucun Gardien : coche les présents dans l\'onglet Table, ou choisis une séance.'}</p>
-      <p class="muted small" style="margin:.2rem 0 0">Monstre seul : FP = FP du groupe. Plusieurs monstres : leur FP équivalent doit s'en approcher. Rappel : en chat, les Gardiens n'ont que la moitié de leurs PV.</p>
+      <p class="muted small m-4-0">${g.cats.length ? `${g.cats.length} Gardien${g.cats.length > 1 ? 's' : ''} · niveau moyen ${String(Math.round(moy * 10) / 10).replace('.', ',')} — ${g.cats.map((c) => esc(c.nom || '?')).join(', ')}` : 'Aucun Gardien : coche les présents dans l\'onglet Table, ou choisis une séance.'}</p>
+      <p class="muted small m-2-0">Monstre seul : FP = FP du groupe. Plusieurs monstres : leur FP équivalent doit s'en approcher. Rappel : en chat, les Gardiens n'ont que la moitié de leurs PV.</p>
     </div>`;
 }
 

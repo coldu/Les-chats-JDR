@@ -1,0 +1,19 @@
+# Vérifie le code à chaque push : lint (Biome) et tests des calculs (données factices, aucun contenu sous licence).
+name: Vérifier
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  verifier:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test

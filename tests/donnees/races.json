@@ -1,0 +1,40 @@
+{
+ "_source": "Données FACTICES pour les tests (aucun contenu sous licence).",
+ "races": [
+  {
+   "id": "gouttiere",
+   "nom": "Race A",
+   "puissance": 1,
+   "taille": "TP",
+   "img": "a",
+   "traits": [
+    {
+     "id": "t-a",
+     "nom": "Trait A",
+     "forme": "chat",
+     "usages": "bm",
+     "texte": "…"
+    }
+   ]
+  },
+  {
+   "id": "norvegien",
+   "nom": "Race B",
+   "puissance": 3,
+   "taille": "TP",
+   "img": "b",
+   "traitUnique": {
+    "nom": "Unique",
+    "forme": "deux"
+   },
+   "options": [
+    {
+     "id": "bond-extraordinaire",
+     "nom": "Option bond",
+     "usages": 2,
+     "texte": "…"
+    }
+   ]
+  }
+ ]
+}

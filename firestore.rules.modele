@@ -18,6 +18,10 @@ service cloud.firestore {
       ];
     }
     function isOwner() { return signedIn() && resource.data.ownerUid == request.auth.uid; }
+    // Le chat catId appartient-il à l'utilisateur connecté ?
+    function proprietaireDuChat(catId) {
+      return signedIn() && get(/databases/$(database)/documents/chats/$(catId)).data.ownerUid == request.auth.uid;
+    }
     function statutJoueur(s) { return s in ['brouillon', 'soumis']; }
     // Fiche validée : le joueur ne touche plus à la création (race, classe, caractéristiques…).
     // Niveau : seulement vers le haut. Sous-classe : seulement si elle était vide.
@@ -28,6 +32,34 @@ service cloud.firestore {
           'pelage', 'personnalite', 'histoire', 'apparenceHumaine'])
         && request.resource.data.get('niveau', 1) >= resource.data.get('niveau', 1)
         && (resource.data.get('sousClasse', '') == '' || request.resource.data.get('sousClasse', '') == resource.data.get('sousClasse', ''));
+    }
+
+    // ── Forme des données écrites par les joueurs ──
+    // Seuls les champs modifiés sont vérifiés : une ancienne fiche n'est jamais bloquée par un vieux champ.
+    function champsModifies() {
+      return resource == null ? request.resource.data.keys().toSet() : request.resource.data.diff(resource.data).affectedKeys();
+    }
+    function texte(v, max) { return v is string && v.size() <= max; }
+    function liste(v, max) { return v is list && v.size() <= max; }
+    function chatValide() {
+      let d = request.resource.data;
+      let m = champsModifies();
+      return (!m.hasAny(['nom']) || texte(d.nom, 80))
+        && (!m.hasAny(['joueur']) || texte(d.joueur, 80))
+        && (!m.hasAny(['pelage']) || texte(d.pelage, 2000))
+        && (!m.hasAny(['personnalite']) || texte(d.personnalite, 5000))
+        && (!m.hasAny(['apparenceHumaine']) || texte(d.apparenceHumaine, 5000))
+        && (!m.hasAny(['histoire']) || texte(d.histoire, 20000))
+        && (!m.hasAny(['inventaire']) || liste(d.inventaire, 300))
+        && (!m.hasAny(['journal']) || liste(d.journal, 500))
+        && (!m.hasAny(['sorts']) || liste(d.sorts, 300))
+        && (!m.hasAny(['armes']) || liste(d.armes, 60))
+        && (!m.hasAny(['resClasse']) || liste(d.resClasse, 80))
+        && (!m.hasAny(['resistances']) || liste(d.resistances, 80))
+        && (!m.hasAny(['ressources']) || d.ressources == null || d.ressources is map)
+        && (!m.hasAny(['bourse']) || d.bourse is map)
+        && (!m.hasAny(['caracs']) || d.caracs is map)
+        && (!m.hasAny(['niveau']) || (d.niveau is int && d.niveau >= 1 && d.niveau <= 20));
     }
 
     // Fiches des chats
@@ -43,6 +75,7 @@ service cloud.firestore {
         && request.resource.data.get('bonusFH', 0) == 0
         && request.resource.data.get('xp', 0) == 0
         && request.resource.data.get('ajust', {}).size() == 0
+        && chatValide()
       );
 
       allow update: if isMD() || (
@@ -51,6 +84,7 @@ service cloud.firestore {
         && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['commentaireMD', 'morts', 'bonusFH', 'ajust', 'xp'])
         && (request.resource.data.statut == resource.data.statut || statutJoueur(request.resource.data.statut))
         && (resource.data.statut != 'valide' || monteeDeNiveauSeulement())
+        && chatValide()
       );
 
       // Une fiche validée ne peut plus être supprimée par le joueur
@@ -70,6 +104,31 @@ service cloud.firestore {
     match /combat/{id} { allow read, write: if isMD(); }
     // Combat tel que le voient les joueurs (noms masqués, sans PV des adversaires)
     match /combatPublic/{id} { allow read: if signedIn(); allow write: if isMD(); }
+
+    // Chemin secret du contenu sous licence (outils/contenu.py) : lisible une fois connecté, écrit par le MD
+    match /config/{id} { allow read: if signedIn(); allow write: if isMD(); }
+
+    function jetValide() {
+      let d = request.resource.data;
+      return texte(d.libelle, 120) && d.total is number && texte(d.get('detail', ''), 300) && d.t is number;
+    }
+    // Jets de dés lancés depuis les fiches : le joueur écrit ceux de ses chats, le MD voit tout et vide le journal
+    match /jets/{id} {
+      allow read: if isMD() || isOwner();
+      allow create: if isMD() || (request.resource.data.ownerUid == request.auth.uid && proprietaireDuChat(request.resource.data.catId)
+                                  && jetValide());
+      allow update: if isMD() || (isOwner() && request.resource.data.ownerUid == request.auth.uid
+                                  && request.resource.data.catId == resource.data.catId && jetValide());
+      allow delete: if isMD();
+    }
+
+    // Initiative lancée par le joueur en réponse à l'appel du MD (un document par chat)
+    match /initiatives/{catId} {
+      allow read: if isMD() || isOwner();
+      allow create, update: if isMD() || (request.resource.data.ownerUid == request.auth.uid && proprietaireDuChat(catId)
+                                          && request.resource.data.v is number && request.resource.data.combat is string);
+      allow delete: if isMD();
+    }
 
     // Notes privées du MD (une par chat)
     match /notesMD/{id} {

@@ -1,0 +1,29 @@
+{
+ "_source": "Données FACTICES pour les tests (aucun contenu sous licence).",
+ "origines": [
+  {
+   "id": "ruelle",
+   "nom": "Origine A",
+   "don": "Don",
+   "competences": [
+    "discretion",
+    "perception"
+   ],
+   "outil": "Outil"
+  },
+  {
+   "id": "fontaine",
+   "nom": "Origine B",
+   "don": "Don",
+   "competences": [
+    "religion"
+   ],
+   "outil": "Outil"
+  }
+ ],
+ "racesParOrigine": {
+  "ruelle": [
+   "gouttiere"
+  ]
+ }
+}

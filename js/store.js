@@ -1,9 +1,10 @@
 // Stockage : Firebase (Auth Google + Firestore) si configuré, sinon mode démo local.
 import { firebaseConfig, MD_EMAILS } from './config.js';
+import { op, estOp, appliquerPatch } from './outils.js';
 
 const SDK = 'https://www.gstatic.com/firebasejs/13.4.0';
 const K_EMAIL = 'gardiens-email-lien';
-const hasConfig = (c) => !!(c && c.apiKey && c.projectId);
+const hasConfig = (c) => !!(c?.apiKey && c.projectId);
 
 // Sur Firebase Hosting, la configuration est servie automatiquement à /__/firebase/init.json :
 // pas besoin de la recopier dans js/config.js.
@@ -15,6 +16,9 @@ async function trouverConfig() {
   } catch { /* pas sur Firebase Hosting */ }
   return null;
 }
+// Opérations atomiques (op.inc, op.ajoute, op.suppr) : voir js/outils.js
+export { op };
+
 const isMDEmail = (email) => !!email && MD_EMAILS.map((e) => e.toLowerCase()).includes(email.toLowerCase());
 
 // ───────────── Firebase ─────────────
@@ -85,7 +89,12 @@ function firebaseStore(config) {
         else if (e.code !== 'auth/popup-closed-by-user' && e.code !== 'auth/cancelled-popup-request') throw e;
       }
     },
-    signOut() { return fb.signOut(auth); },
+    async signOut() {
+      await fb.signOut(auth);
+      // Appareil partagé : on efface la copie locale des fiches (cache Firestore), puis on recharge
+      try { await fb.terminate(db); await fb.clearIndexedDbPersistence(db); } catch (e) { console.warn(e); }
+      location.replace(location.pathname);
+    },
     watchCats(user, cb, onErr) {
       const q = user.isMD ? fb.query(col()) : fb.query(col(), fb.where('ownerUid', '==', user.uid));
       return fb.onSnapshot(q, (s) => cb(snapToList(s)), onErr);
@@ -98,12 +107,22 @@ function firebaseStore(config) {
       const ref = await fb.addDoc(col(), data);
       return ref.id;
     },
-    updateCat(id, patch) { return fb.updateDoc(fb.doc(db, 'chats', id), { ...patch, majLe: fb.serverTimestamp() }); },
+    updateCat(id, patch) {
+      const conv = (v) => (!estOp(v) ? v
+        : v.__op === 'inc' ? fb.increment(v.v) : v.__op === 'ajoute' ? fb.arrayUnion(...v.v) : fb.deleteField());
+      const data = Object.fromEntries(Object.entries(patch).map(([k, v]) => [k, conv(v)]));
+      return fb.updateDoc(fb.doc(db, 'chats', id), { ...data, majLe: fb.serverTimestamp() });
+    },
     deleteCat(id) { return fb.deleteDoc(fb.doc(db, 'chats', id)); },
     // Collections génériques (séances, rencontres, bestiaire, combat)
     watchCol(name, filtre, cb, onErr) {
       const c = fb.collection(db, name);
       const q = filtre ? fb.query(c, fb.where(...filtre)) : fb.query(c);
+      return fb.onSnapshot(q, (sn) => cb(snapToList(sn)), onErr);
+    },
+    // Les n documents les plus récents (champ numérique « champ », décroissant)
+    watchRecents(name, champ, n, cb, onErr) {
+      const q = fb.query(fb.collection(db, name), fb.orderBy(champ, 'desc'), fb.limit(n));
       return fb.onSnapshot(q, (sn) => cb(snapToList(sn)), onErr);
     },
     watchDocument(name, id, cb, onErr) { return fb.onSnapshot(fb.doc(db, name, id), (d) => cb(d.exists() ? { id: d.id, ...d.data() } : null), onErr); },
@@ -114,6 +133,14 @@ function firebaseStore(config) {
     },
     patchDocument(name, id, patch) { return fb.updateDoc(fb.doc(db, name, id), JSON.parse(JSON.stringify(patch))); },
     removeDocument(name, id) { return fb.deleteDoc(fb.doc(db, name, id)); },
+    // Lecture ponctuelle d'une collection entière (sauvegarde du MD)
+    async lireCollection(name) { return snapToList(await fb.getDocs(fb.collection(db, name))); },
+    // Dossier du contenu sous licence (contenu/<clé>/) : lisible par les personnes connectées seulement
+    async cheminContenu() {
+      const d = await fb.getDoc(fb.doc(db, 'config', 'contenu'));
+      return d.exists() ? d.data().chemin || null : null;
+    },
+    definirCheminContenu(chemin) { return fb.setDoc(fb.doc(db, 'config', 'contenu'), { chemin, majLe: fb.serverTimestamp() }); },
     watchNote(id, cb) { return fb.onSnapshot(fb.doc(db, 'notesMD', id), (d) => cb(d.exists() ? d.data().texte || '' : ''), () => cb('')); },
     saveNote(id, texte) { return fb.setDoc(fb.doc(db, 'notesMD', id), { texte, majLe: fb.serverTimestamp() }); },
   };
@@ -129,6 +156,9 @@ function demoStore() {
   const now = () => ({ seconds: Math.floor(Date.now() / 1000) });
   const uid = () => crypto.randomUUID().slice(0, 8);
 
+  // Collection → clé de stockage (les fiches ont la leur, comme dans Firestore « chats »)
+  const cle = (name) => (name === 'chats' ? K_CATS : `gardiens-demo-col-${name}`);
+
   function on(key, fn) { bus.addEventListener(key, fn); return () => bus.removeEventListener(key, fn); }
 
   return {
@@ -139,7 +169,7 @@ function demoStore() {
       return on(K_USER, () => cb(read(K_USER, null)));
     },
     async signInDemo(name, isMD) {
-      const id = 'demo-' + name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-');
+      const id = `demo-${name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
       write(K_USER, { uid: id, name: name.trim(), email: null, isMD: !!isMD });
     },
     async signOut() { write(K_USER, null); },
@@ -163,12 +193,14 @@ function demoStore() {
     async updateCat(id, patch) {
       const all = read(K_CATS, {});
       if (!all[id]) return;
-      all[id] = { ...all[id], ...patch, majLe: now() };
+      const doc = all[id];
+      appliquerPatch(doc, patch); // même sens que Firestore : chemins « a.b.c » et opérations atomiques
+      doc.majLe = now();
       write(K_CATS, all);
     },
     async deleteCat(id) { const all = read(K_CATS, {}); delete all[id]; write(K_CATS, all); },
     watchCol(name, filtre, cb) {
-      const k = 'gardiens-demo-col-' + name;
+      const k = cle(name);
       const emit = () => {
         let l = Object.entries(read(k, {})).map(([id, d]) => ({ id, ...d }));
         if (filtre) {
@@ -180,21 +212,35 @@ function demoStore() {
       emit();
       return on(k, emit);
     },
+    watchRecents(name, champ, n, cb) {
+      const k = cle(name);
+      const emit = () => cb(Object.entries(read(k, {})).map(([id, d]) => ({ id, ...d })).sort((a, b) => (b[champ] || 0) - (a[champ] || 0)).slice(0, n));
+      emit();
+      return on(k, emit);
+    },
     watchDocument(name, id, cb) {
-      const k = 'gardiens-demo-col-' + name;
+      const k = cle(name);
       const emit = () => { const d = read(k, {})[id]; cb(d ? { id, ...d } : null); };
       emit();
       return on(k, emit);
     },
     async setDocument(name, id, data) {
-      const k = 'gardiens-demo-col-' + name; const all = read(k, {});
+      const k = cle(name); const all = read(k, {});
       const key = id || uid(); all[key] = JSON.parse(JSON.stringify(data)); write(k, all); return key;
     },
     async patchDocument(name, id, patch) {
-      const k = 'gardiens-demo-col-' + name; const all = read(k, {});
+      const k = cle(name); const all = read(k, {});
       all[id] = { ...(all[id] || {}), ...JSON.parse(JSON.stringify(patch)) }; write(k, all);
     },
-    async removeDocument(name, id) { const k = 'gardiens-demo-col-' + name; const all = read(k, {}); delete all[id]; write(k, all); },
+    async removeDocument(name, id) { const k = cle(name); const all = read(k, {}); delete all[id]; write(k, all); },
+    async lireCollection(name) {
+      const k = name === 'notesMD' ? K_NOTES : cle(name);
+      const all = read(k, {});
+      return Object.entries(all).map(([id, d]) => ({ id, ...(name === 'notesMD' ? { texte: d } : d) }));
+    },
+    // En démo, le contenu est dans data/ et assets/ à côté de la page
+    async cheminContenu() { return ''; },
+    async definirCheminContenu() {},
     watchNote(id, cb) { const emit = () => cb(read(K_NOTES, {})[id] || ''); emit(); return on(K_NOTES, emit); },
     async saveNote(id, texte) { const n = read(K_NOTES, {}); n[id] = texte; write(K_NOTES, n); },
   };

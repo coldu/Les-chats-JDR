@@ -15,7 +15,14 @@
       "README.md",
       "**/.*",
       "**/node_modules/**",
-      "outils/**"
+      "outils/**",
+      "data/**",
+      "assets/races/**",
+      "assets/monstres/**",
+      "tests/**",
+      "package.json",
+      "package-lock.json",
+      "biome.json"
     ],
     "headers": [
       {
@@ -35,13 +42,22 @@
         "headers": [{ "key": "Cache-Control", "value": "no-cache" }]
       },
       {
+        "source": "contenu/**",
+        "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow" }]
+      },
+      {
+        "source": "contenu/**/assets/**",
+        "headers": [{ "key": "Cache-Control", "value": "public, max-age=86400, stale-while-revalidate=604800" }]
+      },
+      {
         "source": "assets/**",
         "headers": [{ "key": "Cache-Control", "value": "public, max-age=86400, stale-while-revalidate=604800" }]
       }
     ],
     "cleanUrls": true,
     "predeploy": [
-      "python3 outils/sync-vault.py"
+      "python3 outils/sync-vault.py",
+      "python3 outils/contenu.py"
     ]
   }
 }

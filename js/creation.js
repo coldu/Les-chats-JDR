@@ -9,7 +9,8 @@ import {
   actions, AIDEDD_CLASSES, changeActions, clone, competencesDe, esc, formeBadge, go, imgRace, render, S, setPath, shell,
   stars, toast, uid, usagesTxt,
 } from './ui.js';
-import { sheetCore, sourceOption, tableProgression } from './fiche.js';
+import { sheetCore } from './fiche.js';
+import { sourceOption, tableProgression } from './fiche-competences.js';
 
 export const ETAPES = ['Race', 'Origine', 'Classe', 'Caractéristiques', 'Compétences', 'Identité', 'Récapitulatif'];
 
@@ -104,17 +105,17 @@ export function viewNiveau(id) {
     <div class="card">
       ${liste ? `<select data-act-change="lvlSc"><option value="">— Pas encore —</option>${Object.keys(liste).filter((k) => liste[k].length).map((k) => `<optgroup label="${SOURCES[k]}">${liste[k].map((n) => `<option ${L.sousClasse === n ? 'selected' : ''}>${esc(n)}</option>`).join('')}</optgroup>`).join('')}</select>`
         : `<input type="text" id="lvlScLibre" value="${esc(L.sousClasse)}" placeholder="Nom de la sous-classe" data-act-change="lvlSc">`}
-      <p class="muted small" style="margin:.4rem 0 0">En 2024, la plupart des classes choisissent leur sous-classe au niveau 3. Une fois choisie, elle ne change plus.</p>
+      <p class="muted small m-4-0">En 2024, la plupart des classes choisissent leur sous-classe au niveau 3. Une fois choisie, elle ne change plus.</p>
     </div>`;
   const asiChamp = !asi ? '' : `
     <div class="section-title"><h3>Augmentation de caractéristique</h3></div>
     <div class="card">
-      <div class="chips" style="margin-bottom:.6rem">${[['2', '+2 à une'], ['11', '+1 à deux'], ['don', 'Un don']].map(([k, l]) => `<button class="chip ${L.asi === k ? 'on' : ''}" data-act="lvlAsi" data-v="${k}">${l}</button>`).join('')}</div>
+      <div class="chips mb-6">${[['2', '+2 à une'], ['11', '+1 à deux'], ['don', 'Un don']].map(([k, l]) => `<button class="chip ${L.asi === k ? 'on' : ''}" data-act="lvlAsi" data-v="${k}">${l}</button>`).join('')}</div>
       ${L.asi === '2' ? `<select data-act-change="lvlCar" data-k="a">${optCar(L.a, 2)}</select>` : ''}
-      ${L.asi === '11' ? `<div class="row" style="flex-wrap:nowrap"><select data-act-change="lvlCar" data-k="a">${optCar(L.a, 1)}</select><select data-act-change="lvlCar" data-k="b">${optCar(L.b, 1)}</select></div>` : ''}
+      ${L.asi === '11' ? `<div class="row nowrap"><select data-act-change="lvlCar" data-k="a">${optCar(L.a, 1)}</select><select data-act-change="lvlCar" data-k="b">${optCar(L.b, 1)}</select></div>` : ''}
       ${L.asi === 'don' ? `<select data-act-change="lvlDon"><option value="">— Choisis un don —</option>${['Général', 'Style de combat'].map((cat) => `<optgroup label="Dons ${cat === 'Général' ? 'généraux' : 'de style de combat'}">${DONS.filter((d) => d.cat === cat).map((d) => `<option value="${esc(d.id)}" ${L.don === d.id ? 'selected' : ''}>${esc(d.nom)}${d.prereq ? ` (${esc(d.prereq)})` : ''}</option>`).join('')}</optgroup>`).join('')}</select>
-        <p class="small muted" style="margin:.4rem 0 0">Le don s'ajoute à Compétences › Capacités, avec son lien vers le texte complet. Vérifie les prérequis.${L.don && DONS.find((d) => d.id === L.don)?.desc ? `<br><span style="color:var(--text, #dfe6ff)">${esc(DONS.find((d) => d.id === L.don).desc)}</span>` : ''}${L.don && DONS.find((d) => d.id === L.don)?.lien ? ` <a href="${esc(DONS.find((d) => d.id === L.don).lien)}" target="_blank" rel="noopener">Lire ↗</a>` : ''}</p>` : ''}
-      <p class="muted small" style="margin:.5rem 0 0">Maximum 20 par caractéristique.</p>
+        <p class="small muted m-4-0">Le don s'ajoute à Compétences › Capacités, avec son lien vers le texte complet. Vérifie les prérequis.${L.don && DONS.find((d) => d.id === L.don)?.desc ? `<br><span style="color:var(--text, #dfe6ff)">${esc(DONS.find((d) => d.id === L.don).desc)}</span>` : ''}${L.don && DONS.find((d) => d.id === L.don)?.lien ? ` <a href="${esc(DONS.find((d) => d.id === L.don).lien)}" target="_blank" rel="noopener">Lire ↗</a>` : ''}</p>` : ''}
+      <p class="muted small m-5-0">Maximum 20 par caractéristique.</p>
     </div>`;
   const body = `
     <div class="step-head"><div class="k">${esc(c.nom || 'Chat')} · ${fmtXp(x.xp)} XP</div><h1>Niveau ${niv} → ${cible}</h1></div>
@@ -125,10 +126,10 @@ export function viewNiveau(id) {
       <div>Bonus de maîtrise : <b>${fmtMod(bm(niv))} → ${fmtMod(bm(cible))}</b></div>
       <div>Forme humaine : <b>${fhMaxDe(c)} → ${fhMaxDe(futur)} min</b></div>
       <div>Points de magie : <b>${pmDe(c).max} → ${pmDe(futur).max}</b> (sorts jusqu'au niveau ${pmDe(futur).nivMax})</div>
-      <p class="muted" style="margin:.5rem 0 0">Nouvelles capacités de classe : voir <a href="${AIDEDD_CLASSES}" target="_blank" rel="noopener">AideDD ↗</a>, puis note-les dans Compétences › Capacités. Nouveaux sorts : onglet Sorts.</p>
+      <p class="muted m-5-0">Nouvelles capacités de classe : voir <a href="${AIDEDD_CLASSES}" target="_blank" rel="noopener">AideDD ↗</a>, puis note-les dans Compétences › Capacités. Nouveaux sorts : onglet Sorts.</p>
     </div>
     ${scChamp}${asiChamp}
-    ${faveur ? `<div class="section-title"><h3>Faveur épique</h3></div><div class="card small"><select data-act-change="lvlFaveur"><option value="">— Choisis une faveur —</option>${DONS.filter((d) => d.cat === 'Faveur épique').map((d) => `<option value="${esc(d.id)}" ${L.faveur === d.id ? 'selected' : ''}>${esc(d.nom)}</option>`).join('')}</select><p class="muted" style="margin:.4rem 0 0">Elle s'ajoute à Compétences › Capacités.</p></div>` : ''}
+    ${faveur ? `<div class="section-title"><h3>Faveur épique</h3></div><div class="card small"><select data-act-change="lvlFaveur"><option value="">— Choisis une faveur —</option>${DONS.filter((d) => d.cat === 'Faveur épique').map((d) => `<option value="${esc(d.id)}" ${L.faveur === d.id ? 'selected' : ''}>${esc(d.nom)}</option>`).join('')}</select><p class="muted m-4-0">Elle s'ajoute à Compétences › Capacités.</p></div>` : ''}
     ${tableProgression(c, cible)}`}`;
   const foot = peut ? `<div class="wizard-foot"><div class="row"><a class="btn ghost" href="#/chat/${id}">Annuler</a><button class="btn gold grow" data-act="lvlUp" data-id="${id}">Passer niveau ${cible}</button></div></div>` : '';
   return shell({ title: 'Monter de niveau', back: `#/chat/${id}`, body, foot });
@@ -167,14 +168,14 @@ export function stepRace(d) {
         </button>`).join('')}
     </div>
     ${r ? `
-      <div class="card" style="margin-top:1rem" id="race-detail">
-        <div class="row" style="justify-content:space-between"><h2>${esc(r.nom)}</h2>${stars(r.puissance)}</div>
-        <p class="muted" style="margin-top:.4rem">${esc(r.univers)}</p>
+      <div class="card mt-10" id="race-detail">
+        <div class="row between"><h2>${esc(r.nom)}</h2>${stars(r.puissance)}</div>
+        <p class="muted mt-4">${esc(r.univers)}</p>
         <p class="small"><span class="muted">Taille</span> ${r.taille} · <span class="muted">Caractéristiques conseillées</span> ${esc(r.conseil)}</p>
         ${blocTraits(r, d)}
         ${r.choixIncantation ? `
           <div class="trait"><div class="h"><b>Caractéristique d'incantation</b></div>
-          <div class="chips" style="margin-top:.4rem">${['int', 'sag', 'cha'].map((k) => `<button class="chip ${d.caracIncantation === k ? 'on' : ''}" data-act="set" data-k="caracIncantation" data-v="${k}">${CARACS.find((c) => c.id === k).nom}</button>`).join('')}</div></div>` : ''}
+          <div class="chips mt-4">${['int', 'sag', 'cha'].map((k) => `<button class="chip ${d.caracIncantation === k ? 'on' : ''}" data-act="set" data-k="caracIncantation" data-v="${k}">${CARACS.find((c) => c.id === k).nom}</button>`).join('')}</div></div>` : ''}
         <div class="trait"><div class="h"><b>Marque féline</b><span class="badge muted">Forme humaine</span></div><p>${esc(r.marque)}</p></div>
       </div>` : ''}`;
 }
@@ -186,15 +187,15 @@ export function stepOrigine(d) {
       const reco = RACES_PAR_ORIGINE[o.id]?.includes(d.race);
       return `
       <button class="opt ${d.origine === o.id ? 'on' : ''}" data-act="set" data-k="origine" data-v="${o.id}">
-        <div class="row" style="justify-content:space-between"><b>${esc(o.nom)}</b>${reco ? '<span class="badge warn">Conseillée</span>' : ''}</div>
+        <div class="row between"><b>${esc(o.nom)}</b>${reco ? '<span class="badge warn">Conseillée</span>' : ''}</div>
         <div class="d">${o.libre ? 'Un historique officiel D&D 2024 (Acolyte, Sage, Soldat…), à valider avec le MD.'
           : `Don : ${esc(o.don)}<br>Compétences : ${o.competences.map((k) => COMPETENCES.find((c) => c.id === k).nom).join(', ')}<br>Outil : ${esc(o.outil)}`}</div>
       </button>`;
     }).join('')}
     ${d.origine === 'autre' ? `
-      <div class="card" style="margin-top:.8rem">
+      <div class="card mt-8">
         <label class="field"><span>Nom de l'origine</span><input type="text" data-bind="origineLibre" data-live value="${esc(d.origineLibre)}" placeholder="ex. Acolyte"></label>
-        <label class="field" style="margin:0"><span>Don d'origine</span><input type="text" data-bind="origineDon" value="${esc(d.origineDon)}" placeholder="ex. Initié à la magie (Clerc)"></label>
+        <label class="field m-0"><span>Don d'origine</span><input type="text" data-bind="origineDon" value="${esc(d.origineDon)}" placeholder="ex. Initié à la magie (Clerc)"></label>
       </div>` : ''}`;
 }
 
@@ -205,7 +206,7 @@ export function stepClasse(d) {
     <div class="chips">
       ${CLASSES.map((x) => `<button class="chip ${d.classe === x.id ? 'on' : ''}" data-act="set" data-k="classe" data-v="${x.id}">${esc(x.nom)}</button>`).join('')}
     </div>
-    <div class="card" style="margin-top:1rem">
+    <div class="card mt-10">
       ${d.classe === 'autre' ? `
         <label class="field"><span>Nom de la classe</span><input type="text" data-bind="classeLibre" data-live value="${esc(d.classeLibre)}" placeholder="ex. Gardien des runes"></label>
         <label class="field"><span>Dé de vie</span>
@@ -219,7 +220,7 @@ export function stepClasse(d) {
           <span class="muted small" style="margin-left:.5rem">Maîtrise ${fmtMod(bm(d.niveau))}</span>
         </div>
       </div>
-      ${c ? `<p class="small muted" style="margin:.8rem 0 0">Dé de vie : d${d.deVie || c.de}<br>${AIDEDD_CLASSES ? `<a href="${AIDEDD_CLASSES}" target="_blank" rel="noopener">Classes 2024 en français (AideDD) ↗</a>` : ''}${wikiUrl(c) ? ` · <a href="${wikiUrl(c)}" target="_blank" rel="noopener">dnd5e.wikidot (anglais) ↗</a>` : ''}</p>` : ''}
+      ${c ? `<p class="small muted m-8-0">Dé de vie : d${d.deVie || c.de}<br>${AIDEDD_CLASSES ? `<a href="${AIDEDD_CLASSES}" target="_blank" rel="noopener">Classes 2024 en français (AideDD) ↗</a>` : ''}${wikiUrl(c) ? ` · <a href="${wikiUrl(c)}" target="_blank" rel="noopener">dnd5e.wikidot (anglais) ↗</a>` : ''}</p>` : ''}
     </div>`;
 }
 
@@ -248,17 +249,17 @@ export function stepCaracs(d) {
     <p class="muted small">Coût : 9 → 1 pt, 10 → 2, 11 → 3, 12 → 4, 13 → 5, 14 → 7, 15 → 9 (budget ${BUDGET_POINTS}).</p>
     <div class="carac-grid">${CARACS.map(cell).join('')}</div>
 
-    <div class="card" style="margin-top:1rem">
+    <div class="card mt-10">
       <h3>Bonus d'origine</h3>
-      <p class="muted small" style="margin-top:.3rem">+2 à une caractéristique et +1 à une autre, ou +1 à trois. Les caractéristiques liées à chaque origine ne sont pas encore fixées : vois avec ton MD.</p>
-      <div class="chips" style="margin-bottom:.8rem">
+      <p class="muted small mt-3">+2 à une caractéristique et +1 à une autre, ou +1 à trois. Les caractéristiques liées à chaque origine ne sont pas encore fixées : vois avec ton MD.</p>
+      <div class="chips mb-8">
         <button class="chip ${mode === '21' ? 'on' : ''}" data-act="bonusMode" data-v="21">+2 / +1</button>
         <button class="chip ${mode === '111' ? 'on' : ''}" data-act="bonusMode" data-v="111">+1 / +1 / +1</button>
       </div>
       ${mode === '21' ? `
-        <div class="row" style="flex-wrap:nowrap">
-          <label class="field grow" style="margin:0"><span>+2</span><select data-act-change="bonus2">${optCaracs(plus2, plus1)}</select></label>
-          <label class="field grow" style="margin:0"><span>+1</span><select data-act-change="bonus1">${optCaracs(plus1, plus2)}</select></label>
+        <div class="row nowrap">
+          <label class="field grow m-0"><span>+2</span><select data-act-change="bonus2">${optCaracs(plus2, plus1)}</select></label>
+          <label class="field grow m-0"><span>+1</span><select data-act-change="bonus1">${optCaracs(plus1, plus2)}</select></label>
         </div>` : `
         <div class="chips">${CARACS.map((c) => `<button class="chip ${bo[c.id] ? 'on' : ''}" data-act="bonus111" data-v="${c.id}">${c.nom}</button>`).join('')}</div>`}
     </div>`;
@@ -298,7 +299,7 @@ export function stepCompetences(d) {
         return `<button class="chip ${on ? 'on' : ''} ${lock ? 'locked' : ''}" data-act="skill" data-v="${c.id}" ${lock ? 'disabled title="Origine"' : ''}>${c.nom} <b>${fmtMod(val)}</b></button>`;
       }).join('')}
     </div>
-    <p class="muted small" style="margin-top:.8rem">Pointillés : compétence apportée par l'origine.</p>`;
+    <p class="muted small mt-8">Pointillés : compétence apportée par l'origine.</p>`;
 }
 
 export function stepIdentite(d) {
@@ -310,16 +311,25 @@ export function stepIdentite(d) {
     <label class="field"><span>Apparence humaine</span><textarea data-bind="apparenceHumaine" placeholder="À quoi ressembles-tu quand Bast te prête forme humaine ?">${esc(d.apparenceHumaine)}</textarea></label>
     ${r ? `<p class="small" style="margin:-.5rem 0 1rem"><span class="gold">Marque féline :</span> <span class="muted">${esc(r.marque)}</span></p>` : ''}
     <label class="field"><span>Personnalité</span><textarea data-bind="personnalite" placeholder="Manies, peurs, ce qui le fait ronronner…">${esc(d.personnalite)}</textarea></label>
-    <label class="field"><span>Histoire</span><textarea data-bind="histoire" style="min-height:140px" placeholder="D'où vient-il ? Comment Bast l'a-t-elle choisi ?">${esc(d.histoire)}</textarea></label>`;
+    <label class="field"><span>Histoire</span><textarea data-bind="histoire" class="hmin-140" placeholder="D'où vient-il ? Comment Bast l'a-t-elle choisi ?">${esc(d.histoire)}</textarea></label>`;
 }
 
 export function stepRecap(d) {
   const manque = ETAPES.map((n, k) => [n, etapeValide(d, k)]).filter(([, e]) => e);
   return `
-    ${manque.length ? `<div class="note-md bad" style="margin-bottom:1rem"><b>Il manque encore :</b><br>${manque.map(([n, e]) => `<a href="javascript:void 0" data-act="goto" data-v="${ETAPES.indexOf(n)}">${n}</a> — ${esc(e)}`).join('<br>')}</div>` : ''}
-    ${['valide', 'soumis'].includes(d.statut) ? '<div class="note-md" style="margin-bottom:1rem">Modifier une fiche déjà envoyée la renvoie au MD pour validation.</div>' : ''}
+    ${manque.length ? `<div class="note-md bad mb-10"><b>Il manque encore :</b><br>${manque.map(([n, e]) => `<a href="javascript:void 0" data-act="goto" data-v="${ETAPES.indexOf(n)}">${n}</a> — ${esc(e)}`).join('<br>')}</div>` : ''}
+    ${['valide', 'soumis'].includes(d.statut) ? '<div class="note-md mb-10">Modifier une fiche déjà envoyée la renvoie au MD pour validation.</div>' : ''}
     ${sheetCore(d, { preview: true })}`;
 }
+
+// Champs que l'assistant modifie. Pour une fiche existante, on n'envoie QU'EUX : le brouillon est une
+// copie prise à l'ouverture, et renvoyer la fiche entière écraserait ce qui a changé entre-temps
+// (PV, inventaire…) ou serait refusé par les règles si le MD a touché à l'XP, aux morts, à son message…
+const CHAMPS_ASSISTANT = [
+  'nom', 'joueur', 'race', 'raceOption', 'caracIncantation', 'origine', 'origineLibre', 'origineDon',
+  'classe', 'classeLibre', 'sousClasse', 'sousClasseLibre', 'niveau', 'deVie', 'methode', 'caracs',
+  'bonusMode', 'bonusOrigine', 'competences', 'pelage', 'personnalite', 'histoire', 'apparenceHumaine', 'statut',
+];
 
 export async function saveDraft(submit) {
   const d = S.draft;
@@ -331,12 +341,14 @@ export async function saveDraft(submit) {
   data.competences = competencesDe(data);
   delete data.majLe; delete data.creeLe;
   try {
-    const id = await store.saveCat(data);
+    let id = d.id;
+    if (wasNew) id = await store.saveCat(data);
+    else await store.updateCat(d.id, Object.fromEntries(CHAMPS_ASSISTANT.filter((k) => data[k] !== undefined).map((k) => [k, data[k]])));
     S.draft = null; S.draftFor = null;
     toast(submit ? 'Fiche envoyée au MD 🐾' : 'Brouillon enregistré.');
     go(`#/chat/${id || d.id}`);
     if (wasNew) render();
-  } catch (e) { console.error(e); toast("Échec de l'enregistrement : " + (e.code || e.message)); }
+  } catch (e) { console.error(e); toast(`Échec de l'enregistrement : ${e.code || e.message}`); }
 }
 
 export function bindValue(el) {
@@ -363,7 +375,7 @@ Object.assign(actions, {
   },
   bonusMode(t) { S.draft.bonusMode = t.dataset.v; S.draft.bonusOrigine = {}; render(); },
   bonus111(t) {
-    const bo = S.draft.bonusOrigine || (S.draft.bonusOrigine = {}); const k = t.dataset.v;
+    S.draft.bonusOrigine ??= {}; const bo = S.draft.bonusOrigine; const k = t.dataset.v;
     if (bo[k]) delete bo[k]; else if (Object.keys(bo).length < 3) bo[k] = 1; else toast('Trois caractéristiques au maximum.');
     render();
   },
@@ -394,7 +406,7 @@ Object.assign(actions, {
     if (nouveaux.length) patch.resClasse = [...(c.resClasse || []), ...nouveaux.map((d) => ({ id: uid(), nom: d.nom, max: 0, recharge: 'long', desc: d.desc || '', source: `${sourceOption({ ...d, type: 'don' })} · niv. ${cible}`, type: 'don', lien: d.lien || '', prereq: d.prereq || '' }))];
     Object.assign(c, patch); S.lvl = null;
     try { await store.updateCat(c.id, patch); toast(`Niveau ${cible} ! 🐾`); go(`#/chat/${c.id}`); }
-    catch (e) { console.error(e); toast('Échec : ' + (e.code || e.message)); }
+    catch (e) { console.error(e); toast(`Échec : ${e.code || e.message}`); }
   },
 });
 
@@ -409,6 +421,6 @@ Object.assign(changeActions, {
     else { d.sousClasseLibre = false; d.sousClasse = el.value; }
     render();
   },
-  bonus2(el) { const bo = S.draft.bonusOrigine = Object.fromEntries(Object.entries(S.draft.bonusOrigine || {}).filter(([, v]) => v === 1)); if (el.value) { delete bo[el.value]; bo[el.value] = 2; } render(); },
-  bonus1(el) { const bo = S.draft.bonusOrigine = Object.fromEntries(Object.entries(S.draft.bonusOrigine || {}).filter(([, v]) => v === 2)); if (el.value) bo[el.value] = 1; render(); },
+  bonus2(el) { const bo = Object.fromEntries(Object.entries(S.draft.bonusOrigine || {}).filter(([, v]) => v === 1)); S.draft.bonusOrigine = bo; if (el.value) { delete bo[el.value]; bo[el.value] = 2; } render(); },
+  bonus1(el) { const bo = Object.fromEntries(Object.entries(S.draft.bonusOrigine || {}).filter(([, v]) => v === 2)); S.draft.bonusOrigine = bo; if (el.value) bo[el.value] = 1; render(); },
 });

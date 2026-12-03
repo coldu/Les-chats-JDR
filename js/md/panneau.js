@@ -1,7 +1,6 @@
 // Panneau MD (chargé à la demande, jamais pour les joueurs) : onglets Table, Fiches, Carnets, Outils.
-import { store } from '../store.js';
-import {
-  bm, etatPV, fhMaxDe, fhResteRounds, fmtMod, fmtRounds, fmtXp, pmDe, pvChat, race, resMax, statsDe, xpInfo,
+import { store, op } from '../store.js';
+import {etatPV, fhMaxDe, fhResteRounds, fmtMod, fmtRounds, fmtXp, pmDe, pvChat, race, resMax, statsDe, xpInfo,
 } from '../data.js';
 import {
   actions, barrePV, esc, go, imgRace, inputActions, nbMorts, nomClasse, render, renderGardeFocus, reposLong, route, S,
@@ -11,6 +10,8 @@ import { sheetBody } from '../fiche.js';
 import { ecrirePresents, lirePresents } from './groupe.js';
 import { chargerBestiaire, panelBestiaire, panelButin, panelMondes, panelRencontres, panelSeances } from './preparation.js';
 import { panelCombat, publierCombat } from './combat.js';
+import { journalJets } from './journal.js';
+import { carteSauvegarde } from './sauvegarde.js';
 
 export function viewPanel(id) {
   const tab = S.panelTab || 'table';
@@ -24,6 +25,7 @@ export function viewPanel(id) {
       <section class="panel-main">
         <div class="tabs">${tabs.map(([k, l]) => `<button class="tab ${tab === k ? 'on' : ''}" data-act="panelTab" data-v="${k}">${l}</button>`).join('')}</div>
         ${contenu}
+        ${S.loaded && ['table', 'combat'].includes(tab) ? journalJets() : ''}
       </section>
       ${sel ? `<aside class="drawer">
         <div class="drawer-head"><span class="muted small">Fiche de ${esc(sel.joueur || 'joueur')}</span><a class="btn sm ghost" href="#/panel">✕ Fermer</a></div>
@@ -41,7 +43,7 @@ export function panelTable() {
   const pvTot = list.reduce((a, c) => { const e = etatPV(c); return a + e.pv + e.temp; }, 0);
   const pvMaxTot = list.reduce((a, c) => a + pvChat(c), 0);
   const ligne = (c) => {
-    const r = race(c.race); const niv = c.niveau || 1; const b = bm(niv); const res = c.ressources || {};
+    const r = race(c.race); const niv = c.niveau || 1; const res = c.ressources || {};
     const { max, pv, temp, humain } = etatPV(c); const ratio = pv / max;
     const fhMax = fhMaxDe(c); const fhR = fhResteRounds(c); const pmI = pmDe(c); const pmU = Math.min(res.pm || 0, pmI.max);
     const st = statsDe(c); const m = nbMorts(c);
@@ -87,15 +89,15 @@ export function panelTable() {
         <button class="chip ${filtre === 'presents' ? 'on' : ''}" data-act="tableFilter" data-v="presents">Ce soir · ${tous.filter((c) => presents.has(c.id)).length}</button>
         <button class="chip ${filtre === 'tous' ? 'on' : ''}" data-act="tableFilter" data-v="tous">Tous · ${tous.length}</button>
       </div>
-      <span class="muted small grow" style="text-align:right">PV du groupe : <b style="color:var(--text)">${pvTot} / ${pvMaxTot}</b></span>
+      <span class="muted small grow droite">PV du groupe : <b class="texte">${pvTot} / ${pvMaxTot}</b></span>
       ${S.confirm === 'reposAff'
         ? '<button class="btn sm gold" data-act="reposAff">Confirmer le repos long</button>'
         : '<button class="btn sm" data-act="askReposAff">🌙 Repos long (affichés)</button>'}
     </div>
     ${list.length ? `<div class="card xp-give">
       <span class="muted small">✨ Donner de l'XP</span>
-      <div class="row" style="flex-wrap:nowrap;gap:.5rem;margin-top:.4rem">
-        <input type="number" inputmode="numeric" id="xpGrp" placeholder="XP" class="num-in" style="width:90px">
+      <div class="row nowrap gap-5 mt-4">
+        <input type="number" inputmode="numeric" id="xpGrp" placeholder="XP" class="num-in w-90">
         <select id="xpCible" class="grow"><option value="affiches">Les ${list.length} affiché${list.length > 1 ? 's' : ''}, à chacun</option><option value="partage">Les ${list.length} affiché${list.length > 1 ? 's' : ''}, partagé</option>${list.map((c) => `<option value="${c.id}">${esc(c.nom || 'Sans nom')} seul</option>`).join('')}</select>
         <button class="btn sm gold" data-act="xpGroupe">Donner</button>
       </div>
@@ -104,7 +106,7 @@ export function panelTable() {
       <div class="trow thead"><div>Chat</div><div>Combat</div><div>Points de vie</div><div>Forme humaine</div><div>Ressources</div><div>Morts</div><div></div></div>
       ${list.map(ligne).join('')}
     </div>` : `<div class="card empty"><div class="big">🎲</div><p>${filtre === 'presents' ? 'Personne n\'est marqué présent. Passe sur « Tous » et coche les chats de ce soir.' : 'Aucune fiche envoyée pour l\'instant.'}</p></div>`}
-    <p class="muted small" style="margin-top:.8rem">Les brouillons n'apparaissent pas ici (onglet Fiches). Un clic sur un chat ouvre sa fiche complète à côté.</p>`;
+    <p class="muted small mt-8">Les brouillons n'apparaissent pas ici (onglet Fiches). Un clic sur un chat ouvre sa fiche complète à côté.</p>`;
 }
 
 export function panelFiches() {
@@ -119,7 +121,7 @@ export function panelFiches() {
           <a href="#/panel/${c.id}"><b>${esc(c.nom || 'Sans nom')}</b></a>
           <div class="muted small">${esc(c.joueur || '')} · ${esc(race(c.race)?.nom || '?')} · ${esc(nomClasse(c))} ${c.niveau || 1}${date(c.majLe) ? ` · ${date(c.majLe)}` : ''}</div>
           ${c.commentaireMD ? `<div class="small" style="margin-top:.3rem;color:var(--warn)">💬 ${esc(c.commentaireMD.slice(0, 80))}${c.commentaireMD.length > 80 ? '…' : ''}</div>` : ''}
-          <div class="row" style="margin-top:.5rem;gap:.4rem">
+          <div class="row mt-5 gap-4">
             ${k !== 'valide' ? `<button class="btn sm" data-act="mdStatut" data-id="${c.id}" data-v="valide">✓ Valider</button>` : ''}
             ${k !== 'acorriger' ? `<button class="btn sm ghost" data-act="mdStatut" data-id="${c.id}" data-v="acorriger">À corriger</button>` : ''}
             <a class="btn sm ghost" href="#/panel/${c.id}">Ouvrir</a>
@@ -135,20 +137,20 @@ export function panelCarnets() {
   const groupes = new Map();
   notes.forEach((x) => {
     const se = x.n.seanceId ? S.seances.find((y) => y.id === x.n.seanceId) : null;
-    const k = se ? 'se:' + se.id : (x.n.titre || 'Sans titre').trim().toLowerCase();
+    const k = se ? `se:${se.id}` : (x.n.titre || 'Sans titre').trim().toLowerCase();
     if (!groupes.has(k)) groupes.set(k, { titre: se ? `📅 ${se.titre || 'Séance'}` : x.n.titre || 'Sans titre', date: se?.date || '', items: [] });
     const g = groupes.get(k); g.items.push(x); if ((x.n.date || '') > g.date) g.date = x.n.date || '';
   });
   const q = (S.carnetQ || '').toLowerCase();
-  const fmt = (d) => (d ? new Date(d + 'T12:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }) : '');
+  const fmt = (d) => (d ? new Date(`${d}T12:00`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }) : '');
   const list = [...groupes.values()].sort((a, b) => b.date.localeCompare(a.date))
     .map((g) => ({ ...g, items: g.items.filter(({ c, n }) => !q || `${g.titre} ${c.nom} ${n.texte}`.toLowerCase().includes(q)) }))
     .filter((g) => g.items.length);
   return `
-    <input type="text" id="carnetQ" placeholder="Rechercher dans les carnets (PNJ, lieu, indice…)" value="${esc(S.carnetQ || '')}" style="margin-bottom:1rem">
+    <input type="text" id="carnetQ" placeholder="Rechercher dans les carnets (PNJ, lieu, indice…)" value="${esc(S.carnetQ || '')}" class="mb-10">
     <div class="stack">${list.map((g) => `
       <div class="card">
-        <div class="row" style="justify-content:space-between"><h3>${esc(g.titre)}</h3><span class="muted small">${fmt(g.date)}</span></div>
+        <div class="row between"><h3>${esc(g.titre)}</h3><span class="muted small">${fmt(g.date)}</span></div>
         ${g.items.map(({ c, n }) => `
           <div class="trait">
             <div class="h"><a href="#/panel/${c.id}"><b>${esc(c.nom || 'Sans nom')}</b></a><span class="muted small">${esc(c.joueur || '')}${n.date && n.date !== g.date ? ` · ${fmt(n.date)}` : ''}</span></div>
@@ -161,26 +163,26 @@ export function panelOutils() {
   const joueurs = new Set(S.cats.map((c) => c.ownerUid)).size;
   const base = location.origin + location.pathname.replace(/md(\.html)?$/, '');
   return `
-    <div class="stats" style="margin-bottom:1rem">
+    <div class="stats mb-10">
       <div class="stat"><div class="n">${S.cats.length}</div><div class="l">Chats</div></div>
       <div class="stat"><div class="n gold">${S.cats.filter((c) => c.statut === 'valide').length}</div><div class="l">Validés</div></div>
       <div class="stat"><div class="n">${joueurs}</div><div class="l">Joueurs</div></div>
     </div>
     <div class="card stack">
       <div><span class="muted small">Lien à envoyer aux joueurs</span>
-        <div class="row" style="flex-wrap:nowrap"><input type="text" readonly value="${esc(base)}" id="lienJoueurs"><button class="btn sm" data-act="copier" data-v="lienJoueurs">Copier</button></div></div>
+        <div class="row nowrap"><input type="text" readonly value="${esc(base)}" id="lienJoueurs"><button class="btn sm" data-act="copier" data-v="lienJoueurs">Copier</button></div></div>
       <div><span class="muted small">Ton lien MD (ouvre directement ce panneau)</span>
-        <div class="row" style="flex-wrap:nowrap"><input type="text" readonly value="${esc(base.replace(/\/$/, '') + '/md')}" id="lienMD"><button class="btn sm" data-act="copier" data-v="lienMD">Copier</button></div></div>
+        <div class="row nowrap"><input type="text" readonly value="${esc(`${base.replace(/\/$/, '')}/md`)}" id="lienMD"><button class="btn sm" data-act="copier" data-v="lienMD">Copier</button></div></div>
     </div>
     <div class="card stack">
       ${S.confirm === 'reposTous'
         ? '<button class="btn gold block" data-act="reposTous">Confirmer : repos long pour tous les chats validés</button>'
         : '<button class="btn block" data-act="askReposTous">🌙 Repos long pour tous les chats validés</button>'}
-      <button class="btn block" data-act="export">⬇ Exporter toutes les fiches (JSON)</button>
     </div>
+    ${carteSauvegarde()}
     <div class="card stack">
       <div><b>Bestiaire</b> <span class="muted small">· ${S.bestiaire.length} monstres${S.bestiaireDate ? ` · synchronisé le ${new Date(S.bestiaireDate).toLocaleString('fr-FR')}` : ''}</span></div>
-      <p class="muted small" style="margin:0">Synchronisé avec le vault à chaque <code>firebase deploy</code> (fiches et images). Pour synchroniser sans déployer : <code>python3 outils/export-bestiaire.py</code>.</p>
+      <p class="muted small m-0">Synchronisé avec le vault à chaque <code>firebase deploy</code> (fiches et images).</p>
       <button class="btn block" data-act="rechargerBest">↻ Recharger le bestiaire</button>
     </div>`;
 }
@@ -206,7 +208,8 @@ Object.assign(actions, {
     const part = chacun ? v : Math.trunc(v / cibles.length);
     cibles.forEach((c) => { c.xp = Math.max(0, (Number(c.xp) || 0) + part); });
     render();
-    await Promise.all(cibles.map((c) => store.updateCat(c.id, { xp: c.xp }).catch((e) => { console.error(e); toast('Échec.'); })));
+    // Gain : incrément atomique (deux appareils du MD ne s'écrasent pas) ; retrait : valeur bornée à 0
+    await Promise.all(cibles.map((c) => store.updateCat(c.id, { xp: part >= 0 ? op.inc(part) : c.xp }).catch((e) => { console.error(e); toast('Échec.'); })));
     toast(`${part > 0 ? '+' : ''}${part} XP × ${cibles.length} chat${cibles.length > 1 ? 's' : ''}.`);
   },
   askReposAff() { S.confirm = 'reposAff'; render(); setTimeout(() => { if (S.confirm === 'reposAff') { S.confirm = null; render(); } }, 5000); },
@@ -231,14 +234,6 @@ Object.assign(actions, {
     toast(`Repos long : ${cibles.length} chat(s).`);
     render();
   },
-  export() {
-    const blob = new Blob([JSON.stringify(S.cats, null, 2)], { type: 'application/json' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `gardiens-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  },
 });
 
 inputActions.carnetQ = (el) => { S.carnetQ = el.value; renderGardeFocus(el); };
@@ -251,6 +246,7 @@ export function initMD() {
   S.unsubs.push(store.watchCol('mondes', null, (l) => { S.mondesEtat = l; softRender(); }, err));
   chargerBestiaire();
   S.unsubs.push(store.watchDocument('combat', 'actuel', (d) => { S.combat = d; softRender(); }, err));
+  S.unsubs.push(store.watchRecents('jets', 't', 30, (l) => { S.jets = l; softRender(); }, err));
 }
 // Les fiches ont changé : la projection du combat pour les joueurs suit (PV des Gardiens)
 export function surFiches() { if (S.combat?.actif) publierCombat(); }

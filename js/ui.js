@@ -1,6 +1,8 @@
 // Socle partagé : état, utilitaires, gabarit, enregistrements, registres d'actions.
-import { store } from './store.js';
-import { bm, classe, CLASSES, origine, pvChat, sortDuParchemin, SORTS, STATUTS } from './data.js';
+import { store, op } from './store.js';
+import { appliquerPatch, cheminsModifies, estObjet, lireChemin } from './outils.js';
+import { annoncer } from './a11y.js';
+import { BASE, bm, classe, CLASSES, origine, pvChat, sortDuParchemin, SORTS, STATUTS, urlContenu } from './data.js';
 
 // ───────────── Registres : chaque module y ajoute ses actions ─────────────
 export const actions = {};        // clic sur [data-act="…"]
@@ -33,7 +35,7 @@ export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&a
 
 export const clone = (o) => JSON.parse(JSON.stringify(o));
 
-export const imgRace = (r) => (!r ? '' : r.img?.startsWith('assets/') ? r.img : `assets/races/${r.img}.webp`);
+export const imgRace = (r) => (!r ? '' : urlContenu(r.img?.startsWith('assets/') ? r.img : `assets/races/${r.img}.webp`));
 
 export const stars = (n) => `<span class="stars">${'★'.repeat(n)}<span class="off">${'★'.repeat(3 - n)}</span></span>`;
 
@@ -61,13 +63,21 @@ export function setPath(obj, path, val) {
 
 export let toastTimer;
 
-export function toast(msg) {
+// Message éphémère, annoncé aussi aux lecteurs d'écran. action = { libelle, fn } : bouton (ex. « Annuler »)
+export function toast(msg, action = null) {
   document.querySelector('.toast')?.remove();
   const d = document.createElement('div');
   d.className = 'toast'; d.textContent = msg;
+  if (action) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'toast-btn'; b.textContent = action.libelle;
+    b.addEventListener('click', () => { d.remove(); action.fn(); });
+    d.appendChild(b);
+  }
   document.body.appendChild(d);
+  annoncer(msg);
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => d.remove(), 2600);
+  toastTimer = setTimeout(() => d.remove(), action ? 6000 : 2600);
 }
 
 export function route() {
@@ -78,6 +88,21 @@ export function route() {
 
 export const go = (h) => { location.hash = h; };
 
+// Bandeau « C'est ton tour » (toutes les pages)
+function tonTour() {
+  const c = monTour();
+  return c ? `<div class="ton-tour" role="status">🐾 C'est ton tour, <b>${esc(c.nom || 'Gardien')}</b> !${route().name === 'combat' ? '' : ' <a class="btn sm" href="#/combat">Voir le combat</a>'}</div>` : '';
+}
+
+// Bandeau « le MD demande ton initiative » (sur toutes les pages, tant que le MD n'a pas validé)
+function appelInitiative() {
+  const p = S.initPub;
+  if (!p?.ouvert || !S.user) return '';
+  const miens = S.cats.filter((c) => c.ownerUid === S.user.uid && (p.catIds || []).includes(c.id) && S.initEnvoyes?.[c.id] !== p.id);
+  return miens.map((c) => `<div class="appel-init" role="status">🎲 Le MD demande l'initiative de <b>${esc(c.nom || 'ton chat')}</b>
+    <button class="btn sm gold" data-act="initJoueur" data-id="${c.id}">Lancer</button></div>`).join('');
+}
+
 export function shell({ title, back, body, wide = false, foot = '' }) {
   const r = route().name;
   const nav = [
@@ -87,12 +112,14 @@ export function shell({ title, back, body, wide = false, foot = '' }) {
     ['glossaire', '📖', 'Glossaire', ['glossaire']],
     ['compte', '⚙', 'Compte', ['compte']],
   ];
+  const appel = appelInitiative();
   return `
     <header class="topbar">
       ${back ? `<button class="back" data-act="back" data-to="${esc(back)}" aria-label="Retour">‹</button>` : ''}
       <div class="titre">${esc(title)}</div>
       ${store.mode === 'demo' ? '<span class="mode-badge">Démo</span>' : ''}
     </header>
+    ${appel}${tonTour()}
     <main class="${wide === 'full' ? 'full' : wide ? 'wide' : ''} ${foot ? 'has-foot' : ''}">${body}</main>
     ${foot}
     <nav class="bottomnav">
@@ -103,7 +130,7 @@ export function shell({ title, back, body, wide = false, foot = '' }) {
 // Évite d'écraser une saisie en cours lors d'une mise à jour temps réel
 export function softRender() {
   const a = document.activeElement;
-  if ((a && a.matches('input, textarea, select') && $app.contains(a)) || document.querySelector('.note-form, .inv-form, .bsheet')) { S.pendingRender = true; return; }
+  if ((a?.matches('input, textarea, select') && $app.contains(a)) || document.querySelector('.note-form, .inv-form, .bsheet')) { S.pendingRender = true; return; }
   render();
 }
 
@@ -120,7 +147,7 @@ export const gear = (c, key) => (mdMode() ? `<button class="gear" data-act="ajOp
 export const ajTags = (c, key) => (c.ajust?.[key] || []).map((x) => `<span class="ajtag" title="${esc(x.l)}">${x.v > 0 ? '+' : '−'}${Math.abs(x.v)}${x.l ? ` ${esc(x.l)}` : ''}</span>`).join('');
 
 export function pips(n, used, act, extra = '', cls = '') {
-  return `<div class="pips">${Array.from({ length: n }, (_, k) => `<button class="pip ${cls} ${k < n - used ? '' : 'used'}" data-act="${act}" data-i="${k}" ${extra} aria-label="${k + 1}"></button>`).join('')}</div>`;
+  return `<div class="pips">${Array.from({ length: n }, (_, k) => `<button class="pip ${cls} ${k < n - used ? '' : 'used'}" data-act="${act}" data-i="${k}" ${extra} aria-label="${k < n - used ? 'Disponible' : 'Utilisé'} (${k + 1} sur ${n})"></button>`).join('')}</div>`;
 }
 
 // Compteur : en ronds jusqu'à 12, au-delà en −/＋
@@ -146,7 +173,7 @@ export const nomCl = (id) => CLASSES.find((x) => x.id === id)?.nom || id;
 // Descriptions du Grimoire : chargées à la demande (fichier volumineux)
 export async function chargerDescSorts() {
   if (S.descSorts || S.descLoading) return; S.descLoading = true;
-  try { const r = await fetch('data/sorts-desc.json', { cache: 'no-cache' }); S.descSorts = (await r.json()).desc || {}; }
+  try { const r = await fetch(`${BASE}data/sorts-desc.json`, { cache: 'no-cache' }); S.descSorts = (await r.json()).desc || {}; }
   catch (e) { console.warn('Descriptions indisponibles', e); S.descSorts = {}; }
   softRender();
 }
@@ -154,10 +181,10 @@ export async function chargerDescSorts() {
 export const badgeSource = (src) => (!src || src === 'Manuel des joueurs 2024' ? '' : ` <span class="badge ${src.startsWith('Grimoire') ? 'gold-b' : 'muted'}" title="${esc(src)}">${src.startsWith('Grimoire') ? 'Grimoire' : '2014'}</span>`);
 
 export function descHtml(nom, source) {
-  if (!S.descSorts) return '<p class="muted small" style="margin:.3rem 0 0">Chargement de la description…</p>';
+  if (!S.descSorts) return '<p class="muted small m-3-0">Chargement de la description…</p>';
   const d = S.descSorts[nom]; if (!d) return '';
   const grim = (source || '').startsWith('Grimoire');
-  return `<div class="sort-desc">${grim ? '' : `<p class="muted small" style="margin:0 0 .3rem">Description du Grimoire${d.g !== nom ? ` (« ${esc(d.g)} »)` : ''}, version 2014 : peut différer de 2024.</p>`}<div class="prewrap small">${esc(d.d)}</div>${d.p ? `<p class="muted small" style="margin:.3rem 0 0">Grimoire p. ${d.p}</p>` : ''}</div>`;
+  return `<div class="sort-desc">${grim ? '' : `<p class="muted small m-0-3">Description du Grimoire${d.g !== nom ? ` (« ${esc(d.g)} »)` : ''}, version 2014 : peut différer de 2024.</p>`}<div class="prewrap small">${esc(d.d)}</div>${d.p ? `<p class="muted small m-3-0">Grimoire p. ${d.p}</p>` : ''}</div>`;
 }
 
 export async function saveInventaire(id, fn) {
@@ -171,6 +198,15 @@ export async function saveInventaire(id, fn) {
   try { await store.updateCat(id, { inventaire: inv }); } catch (e) { console.error(e); toast("Échec de l'enregistrement"); }
 }
 
+// Ajout d'un objet sans réécrire l'inventaire : rien n'est perdu si le joueur le modifie au même moment
+export async function ajouterInventaire(id, item) {
+  const c = S.cats.find((x) => x.id === id);
+  if (!c) return;
+  c.inventaire = [...(c.inventaire || []), item];
+  render();
+  try { await store.updateCat(id, { inventaire: op.ajoute(item) }); } catch (e) { console.error(e); toast("Échec de l'enregistrement"); }
+}
+
 export async function saveJournal(id, fn) {
   const c = S.cats.find((x) => x.id === id);
   if (!c) return;
@@ -182,7 +218,7 @@ export async function saveJournal(id, fn) {
   try { await store.updateCat(id, { journal: j }); } catch (e) { console.error(e); toast("Échec de l'enregistrement"); }
 }
 
-export const imgMonstre = (m) => m?.img || 'assets/inconnu.svg';
+export const imgMonstre = (m) => urlContenu(m?.img, true) || 'assets/inconnu.svg';
 
 export const monstre = (mid) => S.bestiaire.find((m) => m.id === mid);
 
@@ -194,7 +230,7 @@ export function detailParchemin(x) {
   const y = sortDuParchemin(x); if (!y) return '';
   chargerDescSorts();
   return `<details class="lettre"><summary>Voir le sort</summary><div class="small"><b>${esc(y.nom)}</b> · ${y.niv ? `niveau ${y.niv}` : 'sort mineur'} · ${esc(y.ecole)} · ${esc(y.temps)} · ${esc(y.portee)} · ${esc(y.duree)}${y.conc ? ' · concentration' : ''}
-    ${descHtml(y.nom, y.source)}${y.lien ? `<p style="margin:.3rem 0 0"><a href="${esc(y.lien)}" target="_blank" rel="noopener">Fiche AideDD ↗</a></p>` : ''}</div></details>`;
+    ${descHtml(y.nom, y.source)}${y.lien ? `<p class="m-3-0"><a href="${esc(y.lien)}" target="_blank" rel="noopener">Fiche AideDD ↗</a></p>` : ''}</div></details>`;
 }
 
 // Retour en chat : on perd les PV temporaires de la forme humaine (les dégâts les entament en premier)
@@ -207,11 +243,45 @@ export function retourChat(r) {
 export async function patchRes(id, fn) {
   const c = S.cats.find((x) => x.id === id);
   if (!c) return;
-  const res = clone(c.ressources || {});
+  const avant = c.ressources;
+  const res = clone(avant || {});
   fn(res, c);
   c.ressources = res; // optimiste
   render();
-  try { await store.updateCat(id, { ressources: res }); } catch (e) { console.error(e); toast("Échec de l'enregistrement"); }
+  const patch = estObjet(avant) ? cheminsModifies('ressources', avant, res) : { ressources: res };
+  if (!Object.keys(patch).length) return;
+  memoriser(id, patch, { ressources: avant });
+  try { await store.updateCat(id, patch); } catch (e) { console.error(e); toast("Échec de l'enregistrement"); }
+}
+
+// ── Annuler : on garde l'inverse des 10 derniers changements de ressources de chaque chat ──
+const NOMS_CHAMPS = { pv: 'PV', pvTemp: 'PV temporaires', pvTempAvant: 'PV temporaires', forme: 'forme', fhRounds: 'forme humaine', fhUtilise: 'forme humaine', ronronUtilise: 'Ronron', pm: 'points de magie', usages: 'pouvoir', cls: 'ressource', conc: 'concentration' };
+function memoriser(id, patch, avant) {
+  const inverse = {};
+  for (const ch of Object.keys(patch)) { const v = lireChemin(avant, ch); inverse[ch] = v === undefined ? op.suppr() : v; }
+  const champs = [...new Set(Object.keys(patch).map((ch) => NOMS_CHAMPS[ch.split('.')[1]] || 'ressources'))];
+  S.histo ??= {};
+  S.histo[id] = [...(S.histo[id] || []).slice(-9), { inverse, libelle: champs.join(', ') }];
+}
+export const dernierChangement = (id) => S.histo?.[id]?.at(-1) || null;
+export async function annulerRes(id) {
+  const c = S.cats.find((x) => x.id === id);
+  const h = S.histo?.[id]?.pop();
+  if (!c || !h) return;
+  const doc = { ressources: clone(c.ressources || {}) };
+  appliquerPatch(doc, h.inverse);
+  c.ressources = doc.ressources;
+  render();
+  toast(`Annulé : ${h.libelle}.`);
+  try { await store.updateCat(id, h.inverse); } catch (e) { console.error(e); toast("Échec de l'enregistrement"); }
+}
+
+// ── C'est ton tour : un de mes chats est le combattant actif ──
+export function monTour() {
+  const cb = S.combatPub;
+  const k = cb?.actif ? cb.combattants?.[cb.tour] : null;
+  if (k?.type !== 'chat') return null;
+  return S.cats.find((c) => c.id === k.catId && c.ownerUid === S.user?.uid) || null;
 }
 
 export const nbMorts = (c) => c.morts ?? c.ressources?.morts ?? c.ressources?.viesPerdues ?? 0;
