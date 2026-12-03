@@ -1,0 +1,79 @@
+rules_version = '2';
+
+// Règles de sécurité Firestore — Gardiens du multivers
+// Modèle : outils/regles.py produit firestore.rules (non versionné) en y mettant MD_EMAILS de js/config.js.
+// Lancé tout seul avant « firebase deploy » (predeploy). Modifier firestore.rules.modele, jamais firestore.rules.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    // email_verified est indispensable : avec le fournisseur « E-mail/Mot de passe » activé,
+    // n'importe qui peut créer un compte NON vérifié portant l'adresse du MD.
+    function isMD() {
+      return signedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email in [
+        /*MD_EMAILS*/
+      ];
+    }
+    function isOwner() { return signedIn() && resource.data.ownerUid == request.auth.uid; }
+    function statutJoueur(s) { return s in ['brouillon', 'soumis']; }
+    // Fiche validée : le joueur ne touche plus à la création (race, classe, caractéristiques…).
+    // Niveau : seulement vers le haut. Sous-classe : seulement si elle était vide.
+    function monteeDeNiveauSeulement() {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+          'statut', 'nom', 'race', 'raceOption', 'caracIncantation', 'origine', 'origineLibre',
+          'classe', 'classeLibre', 'deVie', 'methode', 'caracs', 'bonusOrigine',
+          'pelage', 'personnalite', 'histoire', 'apparenceHumaine'])
+        && request.resource.data.get('niveau', 1) >= resource.data.get('niveau', 1)
+        && (resource.data.get('sousClasse', '') == '' || request.resource.data.get('sousClasse', '') == resource.data.get('sousClasse', ''));
+    }
+
+    // Fiches des chats
+    match /chats/{id} {
+      allow read: if isMD() || isOwner();
+
+      allow create: if isMD() || (
+        signedIn()
+        && request.resource.data.ownerUid == request.auth.uid
+        && statutJoueur(request.resource.data.statut)
+        && request.resource.data.get('commentaireMD', '') == ''
+        && request.resource.data.get('morts', 0) == 0
+        && request.resource.data.get('bonusFH', 0) == 0
+        && request.resource.data.get('xp', 0) == 0
+        && request.resource.data.get('ajust', {}).size() == 0
+      );
+
+      allow update: if isMD() || (
+        isOwner()
+        && request.resource.data.ownerUid == resource.data.ownerUid
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['commentaireMD', 'morts', 'bonusFH', 'ajust', 'xp'])
+        && (request.resource.data.statut == resource.data.statut || statutJoueur(request.resource.data.statut))
+        && (resource.data.statut != 'valide' || monteeDeNiveauSeulement())
+      );
+
+      // Une fiche validée ne peut plus être supprimée par le joueur
+      allow delete: if isMD() || (isOwner() && resource.data.statut != 'valide');
+    }
+
+    // Séances : lisibles par les joueurs qui y participent, modifiables par le MD
+    match /seances/{id} {
+      allow read: if isMD() || (signedIn() && request.auth.uid in resource.data.joueurs);
+      allow write: if isMD();
+    }
+
+    // Rencontres préparées, bestiaire importé, combat en cours : MD seulement
+    match /rencontres/{id} { allow read, write: if isMD(); }
+    // Suivi des Mondes (jauges, Rumeurs, monstres taggés) : MD seulement
+    match /mondes/{id} { allow read, write: if isMD(); }
+    match /combat/{id} { allow read, write: if isMD(); }
+    // Combat tel que le voient les joueurs (noms masqués, sans PV des adversaires)
+    match /combatPublic/{id} { allow read: if signedIn(); allow write: if isMD(); }
+
+    // Notes privées du MD (une par chat)
+    match /notesMD/{id} {
+      allow read, write: if isMD();
+    }
+  }
+}

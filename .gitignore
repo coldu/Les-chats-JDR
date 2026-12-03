@@ -1,0 +1,21 @@
+# ── Contenu sous licence : JAMAIS dans le dépôt ──
+# Données de jeu (races, classes, sorts, objets, bestiaire…), régénérées depuis le vault
+# par outils/sync-vault.py (lancé tout seul avant « firebase deploy »).
+/data/
+/bestiaire.json
+# Illustrations des races et des monstres
+/assets/races/
+/assets/monstres/
+
+# ── Données personnelles ──
+# Adresses du MD : copier js/config.exemple.js en js/config.js
+/js/config.js
+# Généré depuis firestore.rules.modele + js/config.js par outils/regles.py
+/firestore.rules
+
+# ── Outils ──
+.firebase/
+*.log
+__pycache__/
+.claude/settings.local.json
+.DS_Store
