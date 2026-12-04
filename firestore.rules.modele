@@ -106,6 +106,25 @@ service cloud.firestore {
     match /combatPublic/{id} { allow read: if signedIn(); allow write: if isMD(); }
 
 
+    // Trajet et fin de tour demandés par le joueur pendant le tour de son chat (le MD vérifie et applique)
+    match /deplacements/{catId} {
+      allow read: if isMD() || isOwner();
+      allow create, update: if isMD() || (request.resource.data.ownerUid == request.auth.uid && proprietaireDuChat(catId)
+                                          && request.resource.data.x is int && request.resource.data.y is int && request.resource.data.t is number
+                                          && request.resource.data.tour is string
+                                          && request.resource.data.chemin is list && request.resource.data.chemin.size() <= 200);
+      allow delete: if isMD();
+    }
+
+    // Cercles partagés sur la battle map (auras, zones de sort) : un document par personne, lisible par tous
+    match /auras/{uid} {
+      allow read: if signedIn();
+      allow write: if signedIn() && uid == request.auth.uid && request.resource.data.ownerUid == request.auth.uid
+                   && request.resource.data.cercles is list && request.resource.data.cercles.size() <= 20
+                   && request.resource.data.combat is string;
+      allow delete: if isMD() || (signedIn() && uid == request.auth.uid);
+    }
+
     // Initiative lancée par le joueur en réponse à l'appel du MD (un document par chat)
     match /initiatives/{catId} {
       allow read: if isMD() || isOwner();

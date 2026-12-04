@@ -800,6 +800,22 @@ details.acc.rencontre { border: 1px solid var(--line); padding-block: 0; }
 .ordre-groupe .mini-edit:disabled { opacity: .25; }
 
 /* Battle map */
-.carte-zone { width: 100%; overflow: auto; border-radius: var(--radius-sm); }
-.carte-zone canvas { display: block; cursor: crosshair; touch-action: manipulation; }
+.carte-zone { width: 100%; max-height: 75vh; overflow: auto; border-radius: var(--radius-sm); overscroll-behavior: contain; scrollbar-width: none; }
+.carte-zone::-webkit-scrollbar { display: none; }
+.carte-zone.glisse canvas { cursor: grabbing; }
+.carte-bloc:fullscreen { background: var(--bg); padding: 1rem; overflow: auto; }
+.carte-bloc:fullscreen .carte-zone { max-height: calc(100vh - 7rem); }
+.carte-zone canvas { display: block; margin: 0 auto; cursor: crosshair; touch-action: manipulation; }
 .carte-bloc .btn.on { border-color: var(--gold); color: var(--gold); }
+
+/* Combat vu par les joueurs : la carte prend la place disponible, l'initiative à côté sur grand écran */
+.combat-joueur { display: grid; grid-template-columns: minmax(0, 1fr); gap: .8rem; }
+.combat-joueur > * { min-width: 0; }
+.combat-joueur .cj-liste { margin-top: 0; }
+.combat-joueur.avec-carte .carte-zone { max-height: calc(100dvh - 17rem); min-height: 0; }
+@media (min-width: 1000px) {
+  .combat-joueur.avec-carte { grid-template-columns: minmax(0, 1fr) minmax(280px, 360px); align-items: start; }
+  .combat-joueur.avec-carte .cj-liste { position: sticky; top: .5rem; max-height: calc(100dvh - var(--nav-h) - 6rem); overflow: auto; padding-right: .2rem; }
+}
+.carte-outils .carte-cercle-opts[hidden], .carte-outils .carte-relief-opts[hidden] { display: none; }
+@media (max-width: 600px) { .carte-outils > .droite { display: none; } }

@@ -150,6 +150,8 @@ export function statsDe(cat) {
     init: dex + (cat.origine === 'ruelle' ? b : 0) + aj(cat, 'init'), // don Alerte : + BM
     initAv: cat.race === 'gouttiere',
     vitesse: 9 + aj(cat, 'vitesse'),
+    // Autres vitesses (sorts, objets, traits) : ajustements du MD, 0 = pas de ce mode
+    vol: Math.max(0, aj(cat, 'vol')), nage: Math.max(0, aj(cat, 'nage')), escalade: Math.max(0, aj(cat, 'escalade')),
     perc: 10 + bonusComp(cat, 'perception') + aj(cat, 'perc'),
     dd: 8 + b + Math.max(mod(caracFinale(cat, 'sag')), mod(caracFinale(cat, 'cha'))) + aj(cat, 'dd'),
     ronron: Math.max(0, b + aj(cat, 'ronron')),

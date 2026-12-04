@@ -1,13 +1,19 @@
 // Battle map : dessin sur canvas. Les tuiles (noir sur blanc) sont teintées selon le thème, puis un grain
 // de papier et un vignettage donnent l'ambiance (« shader » en 2D). Une case = 1,5 m.
-import { aleatoire, distanceCases, enMetres, genererCarte, METRES_PAR_CASE, THEMES, VITESSE_MOYENNE } from './carte.js';
+import { aleatoire, distanceCases, enMetres, genererCarte, METRES_PAR_CASE, METRES_PAR_NIVEAU, retoucherCarte, THEMES, VITESSE_MOYENNE } from './carte.js';
 
 export const PALETTES = {
   donjon: { chemin: '#ddd3bf', fond: '#cdc3ae', clair: '#e3dbca', encre: '#2a2330', plein: '#3b3442', eau: '#8fa7b5' },
   grotte: { chemin: '#cbb896', fond: '#b8a284', clair: '#cdbb9e', encre: '#2b1f16', plein: '#46382b', eau: '#7d9aa8' },
   foret: { chemin: '#d8cc98', fond: '#9cb67a', clair: '#cbdca9', encre: '#1f321e', plein: '#2e4a2b', eau: '#7fa8c2' },
   ville: { chemin: '#d9d2c4', fond: '#c8c1b4', clair: '#e5ded1', encre: '#2a2a33', plein: '#7a5f4b', eau: '#86a6bd' },
+  taverne: { chemin: '#dcbc8e', fond: '#c79d6a', clair: '#e9d2ab', encre: '#2c1b0f', plein: '#4a2f1d', eau: '#8aa3b0' },
+  sousSol: { chemin: '#c9bfae', fond: '#b3a48e', clair: '#d4c8b4', encre: '#211b17', plein: '#2c2825', eau: '#7f97a3' },
 };
+// Les arènes reprennent les couleurs de leur lieu
+PALETTES.caveArene = PALETTES.grotte;
+PALETTES.foretArene = PALETTES.foret;
+PALETTES.sousSolArene = PALETTES.sousSol;
 const SOLS = new Set(['tile', 'tiles', 'tiles_center', 'tiles_cracked', 'tiles_decorative', 'grass', 'water', 'wood']);
 
 // ── Images ──
@@ -142,8 +148,11 @@ function dessinerTuile(ctx, src, x, y, t, rot) {
 export function dessinerCarte(canvas, carte, jetons = [], redessiner = null, extra = {}) {
   aRedessiner = redessiner;
   const pal = PALETTES[carte.theme] || PALETTES.donjon;
-  const largeur = canvas.parentElement?.clientWidth || 640;
-  const t = Math.max(14, Math.floor(largeur / carte.w));
+  // Taille d'une case : au zoom 1, la carte entière tient dans son cadre (largeur et hauteur disponibles), puis le zoom
+  const cadre = canvas.parentElement;
+  const largeur = cadre?.clientWidth || 640;
+  const hauteur = Number.parseFloat(cadre ? getComputedStyle(cadre).maxHeight : '') || window.innerHeight * 0.75;
+  const t = Math.max(6, Math.round(Math.max(6, Math.floor(Math.min(largeur / carte.w, hauteur / carte.h))) * (extra.zoom || 1)));
   const dpr = window.devicePixelRatio || 1;
   canvas.width = carte.w * t * dpr; canvas.height = carte.h * t * dpr;
   canvas.style.width = `${carte.w * t}px`; canvas.style.height = `${carte.h * t}px`;
@@ -163,14 +172,24 @@ export function dessinerCarte(canvas, carte, jetons = [], redessiner = null, ext
     ctx.fillStyle = k.eau ? pal.eau : pal.fond; ctx.fillRect(px, py, t, t);
     for (const c of k.couches) if (SOLS.has(c.t)) dessinerTuile(ctx, teinte(c.t, pal.encre, c.t === 'water' ? pal.eau : pal.fond), px, py, t, c.r);
   }));
+  // 1 bis. Relief : les hauteurs plus claires, les creux plus sombres
+  carte.cases.forEach((ligne, y) => ligne.forEach((k, x) => {
+    if (!k.h || k.massif) return;
+    ctx.fillStyle = k.h > 0 ? `rgba(255, 248, 230, ${Math.min(0.32, 0.14 * k.h)})` : `rgba(20, 10, 0, ${Math.min(0.4, 0.2 * -k.h)})`;
+    ctx.fillRect(x * t, y * t, t, t);
+  }));
   // 2. Sentiers : un tracé continu et lissé
   for (const l of carte.sentiers || []) sentier(ctx, l, t, pal);
   // 3. Décors (arbres, mobilier…)
   carte.cases.forEach((ligne, y) => ligne.forEach((k, x) => {
     for (const c of k.couches) if (!SOLS.has(c.t)) dessinerTuile(ctx, teinte(c.t, pal.encre, pal.clair), x * t, y * t, t, c.r);
   }));
-  // 4. Contour crayonné entre le sol et le terrain massif, portes comprises
+  // 4. Terrain difficile : éboulis crayonnés (petits cailloux et traits)
+  carte.cases.forEach((ligne, y) => ligne.forEach((k, x) => { if (k.difficile && !k.bloque) eboulis(ctx, x * t, y * t, t, pal, x * 31 + y * 17); }));
+  // 5. Contour crayonné entre le sol et le terrain massif, portes comprises
   contour(ctx, carte, t, pal);
+  // 6. Relief : falaises (bord épais et ombre portée en contrebas), marches d'escalier, hauteur de chaque zone
+  dessinerRelief(ctx, carte, t, pal);
 
   // Grille des cases (1,5 m)
   ctx.save(); ctx.globalAlpha = 0.13; ctx.strokeStyle = pal.encre; ctx.lineWidth = 1; ctx.beginPath();
@@ -184,10 +203,36 @@ export function dessinerCarte(canvas, carte, jetons = [], redessiner = null, ext
   g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,0.38)');
   ctx.fillStyle = g; ctx.fillRect(0, 0, carte.w * t, carte.h * t);
 
+  // Cercles (auras, zones de sort) : sous les jetons
+  for (const c of extra.cercles || []) {
+    const cx = c.x * t + t / 2; const cy = c.y * t + t / 2; const ray = (c.metres / METRES_PAR_CASE + 0.5) * t;
+    ctx.save(); ctx.fillStyle = c.couleur; ctx.globalAlpha = 0.16; ctx.beginPath(); ctx.arc(cx, cy, ray, 0, Math.PI * 2); ctx.fill();
+    ctx.globalAlpha = 0.9; ctx.strokeStyle = c.couleur; ctx.lineWidth = 2; ctx.setLineDash(c.prive ? [5, 4] : []); ctx.stroke();
+    ctx.restore();
+    etiquette(ctx, `${c.nom ? `${c.nom} · ` : ''}${String(c.metres).replace('.', ',')} m${c.prive ? ' · 🔒' : ''}`, cx, Math.max(Math.max(16, t * 0.42) + 2, cy - ray - 2), t);
+  }
+
   // Zone de déplacement (sous les jetons)
+  // bleu : case normale ; jaune : terrain difficile ou eau (déplacement ×2)
   if (extra.zone) {
-    ctx.save(); ctx.fillStyle = 'rgba(80, 140, 255, 0.28)'; ctx.strokeStyle = 'rgba(80, 140, 255, 0.55)'; ctx.lineWidth = 1;
-    for (const k of extra.zone.keys()) { const [x, y] = k.split(',').map(Number); ctx.fillRect(x * t + 1, y * t + 1, t - 2, t - 2); }
+    ctx.save();
+    for (const k of extra.zone.keys()) {
+      const [x, y] = k.split(',').map(Number); const c = carte.cases[y][x];
+      ctx.fillStyle = (extra.double ? extra.double(c) : c.difficile || c.eau) ? 'rgba(255, 200, 40, 0.42)' : 'rgba(80, 140, 255, 0.30)';
+      ctx.fillRect(x * t + 1, y * t + 1, t - 2, t - 2);
+    }
+    ctx.restore();
+  }
+  // Fil d'Ariane : le trajet déjà fait pendant ce tour (case de départ → position actuelle)
+  if (extra.chemin?.length > 1) {
+    const pts = extra.chemin.map((p) => [p.x * t + t / 2, p.y * t + t / 2]);
+    ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.strokeStyle = 'rgba(10, 18, 38, 0.55)'; ctx.lineWidth = Math.max(4, t / 5);
+    ctx.beginPath(); pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.stroke();
+    ctx.strokeStyle = '#f5d27a'; ctx.lineWidth = Math.max(2, t / 10); ctx.setLineDash([Math.max(4, t / 4), Math.max(3, t / 6)]);
+    ctx.beginPath(); pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.stroke();
+    ctx.setLineDash([]); ctx.fillStyle = '#f5d27a'; ctx.strokeStyle = '#0a1226'; ctx.lineWidth = 1.5;
+    for (const [x, y] of pts.slice(0, -1)) { ctx.beginPath(); ctx.arc(x, y, Math.max(2.5, t / 9), 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
     ctx.restore();
   }
 
@@ -206,18 +251,24 @@ export function dessinerCarte(canvas, carte, jetons = [], redessiner = null, ext
     ctx.beginPath(); ctx.arc(cx, cy, rayon, 0, Math.PI * 2); ctx.stroke();
     if (j.sel) { ctx.setLineDash([4, 3]); ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(cx, cy, rayon + 4, 0, Math.PI * 2); ctx.stroke(); }
     if (j.ko) { ctx.strokeStyle = '#000'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(cx - rayon * 0.6, cy - rayon * 0.6); ctx.lineTo(cx + rayon * 0.6, cy + rayon * 0.6); ctx.moveTo(cx + rayon * 0.6, cy - rayon * 0.6); ctx.lineTo(cx - rayon * 0.6, cy + rayon * 0.6); ctx.stroke(); }
+    if (j.etats?.length) iconesEtats(ctx, j.etats, cx, cy, rayon, t);
+    const hj = carte.cases[j.y]?.[j.x]?.h;
+    if (hj) { // hauteur du combattant
+      const txt = `${hj > 0 ? '▲' : '▼'}${Math.abs(hj) * METRES_PAR_NIVEAU} m`;
+      ctx.save(); ctx.globalAlpha = 1; ctx.font = `700 ${Math.max(9, Math.round(t * 0.24))}px Inter, sans-serif`; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
+      const l = ctx.measureText(txt).width + 6; const hx = cx - rayon - 2; const hy = cy + rayon + 4; const hh = Math.max(11, t * 0.3);
+      ctx.fillStyle = hj > 0 ? '#f5e6b8' : '#3a2a1a'; ctx.fillRect(hx, hy - hh, l, hh);
+      ctx.fillStyle = hj > 0 ? '#3a2a1a' : '#f5e6b8'; ctx.fillText(txt, hx + 3, hy - 1); ctx.restore();
+    }
     if (j.num) { ctx.fillStyle = '#111'; ctx.font = `700 ${Math.round(t * 0.26)}px Inter, sans-serif`; ctx.textAlign = 'right'; ctx.textBaseline = 'bottom'; ctx.lineWidth = 3; ctx.strokeStyle = '#fff'; ctx.strokeText(j.num, cx + rayon + 2, cy + rayon + 3); ctx.fillText(j.num, cx + rayon + 2, cy + rayon + 3); }
     ctx.restore();
   }
-  // Cercle de déplacement : la portée à vol d'oiseau, autour de la zone réellement atteignable
-  if (extra.depart && extra.rayon) {
-    const cx = extra.depart.x * t + t / 2; const cy = extra.depart.y * t + t / 2;
-    ctx.save(); ctx.setLineDash([8, 5]); ctx.strokeStyle = '#3f6fe0'; ctx.lineWidth = 2.5;
-    ctx.beginPath(); ctx.arc(cx, cy, (extra.rayon + 0.5) * t, 0, Math.PI * 2); ctx.stroke();
-    // au-dessus du cercle, ou en dessous si le haut de la carte est trop près
-    const haut = cy - (extra.rayon + 0.5) * t - 4;
-    etiquette(ctx, `${extra.titre ? `${extra.titre} · ` : ''}${enMetres(extra.rayon)} (${extra.rayon} cases)`, cx, haut > t ? haut : cy + (extra.rayon + 0.5) * t + Math.max(20, t * 0.5), t);
-    ctx.restore();
+  // Portée de déplacement : seules les cases atteignables sont colorées ; rappel au-dessus de la case de départ
+  if (extra.depart && extra.rayon != null) {
+    const cx = extra.depart.x * t + t / 2; const cy = extra.depart.y * t;
+    const m = (v) => `${String(Math.round(v * 10) / 10).replace('.', ',')} m`;
+    const texte = extra.reste != null ? `reste ${m(extra.reste)} sur ${m(extra.total)}` : `${enMetres(extra.rayon)} (${extra.rayon} cases)`;
+    etiquette(ctx, `${extra.titre ? `${extra.titre} · ` : ''}${texte}`, cx, cy > t ? cy - 2 : cy + t + Math.max(18, t * 0.45), t);
   }
 
   // Règle de mesure
@@ -247,6 +298,97 @@ export function dessinerCarte(canvas, carte, jetons = [], redessiner = null, ext
   return t;
 }
 
+// États du combattant (à terre, empoisonné…) : petites pastilles au-dessus du jeton
+export const ICONES_ETATS = {
+  'À terre': '🛌', Agrippé: '✊', Assourdi: '🔇', Aveuglé: '🙈', Charmé: '💘', Effrayé: '😱', Empoisonné: '🤢', Entravé: '⛓',
+  'Étourdi': '💫', "Incapable d'agir": '⛔', Inconscient: '💤', Invisible: '👻', Paralysé: '🧊', 'Pétrifié': '🗿', Concentration: '🎯',
+};
+function iconesEtats(ctx, etats, cx, cy, rayon, t) {
+  const l = etats.map((e) => ICONES_ETATS[e] || '❗');
+  const vus = l.length > 3 ? [...l.slice(0, 2), `+${l.length - 2}`] : l;
+  const s = Math.max(10, Math.round(t * 0.34));
+  ctx.save(); ctx.globalAlpha = 1; ctx.font = `${s}px "Noto Color Emoji", "Apple Color Emoji", "Segoe UI Emoji", sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  vus.forEach((ic, i) => {
+    const x = cx + rayon * 0.9 - i * (s + 1); const y = cy - rayon * 0.9;
+    ctx.fillStyle = 'rgba(255,255,255,0.92)'; ctx.beginPath(); ctx.arc(x, y, s * 0.62, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.35)'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = '#222'; if (ic.startsWith('+')) ctx.font = `700 ${Math.round(s * 0.7)}px Inter, sans-serif`;
+    ctx.fillText(ic, x, y + 1);
+  });
+  ctx.restore();
+}
+
+// Éboulis crayonnés d'une case de terrain difficile (déterministes pour la case)
+function eboulis(ctx, px, py, t, pal, graine) {
+  const r = aleatoire(graine);
+  ctx.save();
+  ctx.fillStyle = '#7a5a2e'; ctx.globalAlpha = 0.22; ctx.fillRect(px, py, t, t);
+  ctx.strokeStyle = pal.encre; ctx.lineWidth = Math.max(1, t / 22);
+  for (let i = 0; i < 4; i++) {
+    const x = px + t * (0.2 + (i % 2) * 0.5 + (r() - 0.5) * 0.2); const y = py + t * (0.22 + Math.floor(i / 2) * 0.5 + (r() - 0.5) * 0.2);
+    const s = t * (0.09 + r() * 0.06);
+    ctx.beginPath(); ctx.moveTo(x - s, y + s * 0.6); ctx.lineTo(x - s * 0.2, y - s); ctx.lineTo(x + s, y - s * 0.1); ctx.lineTo(x + s * 0.4, y + s * 0.8); ctx.closePath();
+    ctx.globalAlpha = 0.45; ctx.fillStyle = '#e9dcc0'; ctx.fill(); ctx.globalAlpha = 0.8; ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// Relief : pour chaque bord entre deux niveaux, une falaise (trait épais + ombre en contrebas) ou un escalier
+function dessinerRelief(ctx, carte, t, pal) {
+  const C = carte.cases; const H = (k) => k?.h || 0;
+  const bords = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+  ctx.save();
+  C.forEach((ligne, y) => ligne.forEach((k, x) => {
+    if (k.massif) return;
+    bords.forEach(([dx, dy]) => {
+      const v = C[y + dy]?.[x + dx]; if (!v || v.massif || H(v) >= H(k)) return;
+      const d = H(k) - H(v);
+      // segment du bord commun (côté de la case haute k)
+      const x0 = dx === 1 ? (x + 1) * t : x * t; const y0 = dy === 1 ? (y + 1) * t : y * t;
+      const x1 = dy ? x0 + t : x0; const y1 = dx ? y0 + t : y0;
+      if (d === 1 && (k.rampe || v.rampe)) { // escalier ou pente : marches dans la case qui porte la rampe
+        const r = k.rampe ? { x, y, sens: 1 } : { x: x + dx, y: y + dy, sens: -1 };
+        ctx.strokeStyle = pal.encre; ctx.globalAlpha = 0.55; ctx.lineWidth = Math.max(1, t / 20);
+        for (let i = 1; i <= 4; i++) {
+          const f = (r.sens === 1 ? i : 5 - i) / 5; // les marches descendent vers le bas
+          ctx.beginPath();
+          if (dx) { const mx = r.x * t + (dx === 1 ? f : 1 - f) * t; ctx.moveTo(mx, r.y * t + t * 0.12); ctx.lineTo(mx, r.y * t + t * 0.88); }
+          else { const my = r.y * t + (dy === 1 ? f : 1 - f) * t; ctx.moveTo(r.x * t + t * 0.12, my); ctx.lineTo(r.x * t + t * 0.88, my); }
+          ctx.stroke();
+        }
+        return;
+      }
+      // ombre portée dans la case basse
+      const prof = t * Math.min(0.55, 0.28 * d);
+      const gx0 = x0 + (dx === -1 ? -prof : 0); const gy0 = y0 + (dy === -1 ? -prof : 0);
+      const g = ctx.createLinearGradient(x0, y0, x0 + dx * prof, y0 + dy * prof);
+      g.addColorStop(0, 'rgba(0,0,0,0.45)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.globalAlpha = 1; ctx.fillStyle = g;
+      ctx.fillRect(dx ? gx0 : x0, dy ? gy0 : y0, dx ? prof : t, dy ? prof : t);
+      // arête de la falaise
+      ctx.strokeStyle = pal.encre; ctx.globalAlpha = 0.85; ctx.lineWidth = Math.max(2, t / (d > 1 ? 7 : 10)); ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+    });
+  }));
+  ctx.restore();
+  // Hauteur de chaque zone (une étiquette par zone de même niveau)
+  const vu = new Set();
+  C.forEach((ligne, y) => ligne.forEach((k, x) => {
+    if (!H(k) || k.massif || vu.has(`${x},${y}`)) return;
+    const pile = [[x, y]]; vu.add(`${x},${y}`); let n = 0;
+    while (pile.length) {
+      const [a, b] = pile.pop(); n++;
+      for (const [dx, dy] of bords) { const v = C[b + dy]?.[a + dx]; const kk = `${a + dx},${b + dy}`; if (v && !v.massif && H(v) === H(k) && !vu.has(kk)) { vu.add(kk); pile.push([a + dx, b + dy]); } }
+    }
+    if (n < 3) return;
+    const txt = `${H(k) > 0 ? '+' : '−'}${Math.abs(H(k)) * METRES_PAR_NIVEAU} m`;
+    ctx.save(); ctx.font = `700 ${Math.max(9, Math.round(t * 0.27))}px Inter, sans-serif`; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+    const l = ctx.measureText(txt).width + 6;
+    ctx.fillStyle = 'rgba(255,255,255,0.8)'; ctx.fillRect(x * t + 2, y * t + 2, l, Math.max(12, t * 0.34));
+    ctx.fillStyle = '#3a2a1a'; ctx.fillText(txt, x * t + 5, y * t + 3); ctx.restore();
+  }));
+}
+
 function etiquette(ctx, texte, x, y, t) {
   ctx.save();
   ctx.font = `700 ${Math.max(11, Math.round(t * 0.32))}px Inter, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
@@ -259,7 +401,12 @@ function etiquette(ctx, texte, x, y, t) {
 // Carte régénérée une seule fois par jeu de paramètres (elle est déterministe : on ne stocke que les paramètres)
 const memo = new Map();
 export function carteDe(p) {
-  const cle = `${p.theme}|${p.w}|${p.h}|${p.graine}|${p.n}`;
-  if (!memo.has(cle)) memo.set(cle, genererCarte(p));
+  const base = `${p.theme}|${p.w}|${p.h}|${p.graine}|${p.n}`;
+  if (!memo.has(base)) memo.set(base, genererCarte(p));
+  const terrain = p.terrain || []; const niveaux = p.niveaux || {}; const rampes = p.rampes || [];
+  if (!terrain.length && !Object.keys(niveaux).length && !rampes.length) return memo.get(base);
+  // retouches du MD (terrain difficile, relief, escaliers)
+  const cle = `${base}|${terrain.join(';')}|${Object.entries(niveaux).map((e) => e.join('=')).join(';')}|${rampes.join(';')}`;
+  if (!memo.has(cle)) memo.set(cle, retoucherCarte(memo.get(base), terrain, niveaux, rampes));
   return memo.get(cle);
 }

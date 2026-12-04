@@ -326,6 +326,42 @@ def fp_num(s):
     m = re.match(r'[\d.]+', s)
     return float(m.group(0)) if m else None
 
+# Statistiques d'une fiche harmonisée (outils/harmoniser-bestiaire.py) : propriétés d'abord, texte à défaut
+MODES_VITESSE = ('vol', 'nage', 'escalade', 'creusement')
+def stats_monstre(fm, bloc):
+    g = lambda *labs: next((m.group(1) for lab in labs for m in [re.search(r'\*\*' + lab + r'\*\*\s*([^\n]+)', bloc)] if m), None)
+    prop = lambda k: nombre(fm[k]) if fm.get(k) not in (None, '') else None
+    ca = prop('ca'); ca = ca if ca is not None else nombre(g('CA', "Classe d'armure") or '')
+    pv = prop('pv'); pv = pv if pv is not None else nombre(g('PV', 'Points de vie') or '')
+    init = prop('initiative'); init = init if init is not None else nombre(g('Initiative') or '')
+    texte = (g('Vitesse', 'Déplacements') or '').strip()
+    if fm.get('vitesse') not in (None, ''):
+        vit = {'marche': prop('vitesse') or 0, **{m: prop(m) for m in MODES_VITESSE if prop(m)}}
+    else:  # fiche pas encore harmonisée : lecture du texte
+        t = texte.replace(',', '.')
+        premier = re.match(r'\s*([\d.]+)\s*m', t)
+        vit = {'marche': float(premier.group(1)) if premier else (0 if re.search(r'\d', t) else 9)}
+        for m in MODES_VITESSE + ('fouissage',):
+            x = re.search(m + r'[^\d]*([\d.]+)\s*m', t)
+            if x and float(x.group(1)): vit['creusement' if m == 'fouissage' else m] = float(x.group(1))
+    if fm.get('stationnaire') == 'true' or 'stationnaire' in texte: vit['stationnaire'] = True
+    leg = {}
+    if prop('actions_legendaires'): leg['actions'] = int(prop('actions_legendaires'))
+    if prop('resistance_legendaire'): leg['resistance'] = int(prop('resistance_legendaire'))
+    return {'ca': ca, 'init': init or 0, 'pv': pv, 'vitesse': texte, 'vitesses': vit, **({'legendaire': leg} if leg else {})}
+
+# Créatures décrites en annexe d'une fiche (« ### Annexe : Rejeton d'Abhoth ») : entrées à part dans le bestiaire
+def annexes(parent, bloc):
+    for m in re.finditer(r'^### Annexe\s*:\s*([^\n]+)\n(.*?)(?=^### Annexe|\Z)', bloc, re.S | re.M):
+        nom, sous = m.group(1).strip(), m.group(2).strip()
+        if not re.search(r'\*\*(CA|PV)\*\*', sous): continue
+        fp = (re.search(r'\*\*FP\*\*\s*([\d/]+)', sous) or [None, parent['fp']])[1]
+        t = re.match(r'\*([^*\n]+)\*', sous)
+        yield {**parent, 'id': parent['id'] + '-' + slug(nom), 'nom': nom, 'fp': fp, 'fpMin': fp, 'fpMax': fp, 'fpNum': fp_num(fp),
+               'px': px_fp.get(fp_num(fp)), 'type': t.group(1) if t else parent['type'], 'taille': '', **stats_monstre({}, sous),
+               'accroche': '', 'auJeu': '', 'echelles': [], 'bloc': sous, 'annexeDe': parent['id']}
+
+px_fp = {v: p for v, p in regles['tableFp']}
 monstres = []
 for d in [vault / '05 - Campagne (MD)' / 'Bestiaire', vault / '05 - Campagne (MD)' / 'Évidés', vault / '05 - Campagne (MD)' / 'Bestiaire' / 'Dragons']:
     if not d.exists(): continue
@@ -334,8 +370,6 @@ for d in [vault / '05 - Campagne (MD)' / 'Bestiaire', vault / '05 - Campagne (MD
         if fm.get('type') != 'monstre': continue
         stats = re.search(r'## Statistiques.*?\n(.*?)(?=\n## )', corps, re.S)
         bloc = nettoie(stats.group(1)) if stats else ''
-        g = lambda lab: re.search(r'\*\*' + lab + r'\*\*\s*([^\n]+)', bloc)
-        ca, init, pv, vit = g('CA'), g('Initiative'), g('PV'), g('Vitesse')
         echelles = []
         for bm in re.finditer(r'> \[!example\]-?\s*([^\n]*)\n((?:>.*\n?)*)', corps):
             titre, contenu = bm.group(1).strip(), bm.group(2)
@@ -356,37 +390,38 @@ for d in [vault / '05 - Campagne (MD)' / 'Bestiaire', vault / '05 - Campagne (MD
             'fp': fm.get('fp'), 'fpMin': fm.get('fp_min') or fm.get('fp'), 'fpMax': fm.get('fp_max') or fm.get('fp'),
             'fpNum': fp_num(fm.get('fp', '0')), 'px': nombre(fm.get('xp', '')),
             'taille': fm.get('taille', ''), 'type': fm.get('type_creature', ''),
-            'ca': nombre(ca.group(1)) if ca else None, 'init': nombre(init.group(1)) if init else 0,
-            'pv': nombre(pv.group(1)) if pv else None, 'vitesse': vit.group(1).strip() if vit else '',
+            **stats_monstre(fm, bloc),
             'accroche': accroche.group(1).strip() if accroche else '', 'bloc': bloc,
             'auJeu': nettoie(au_jeu.group(1)) if au_jeu else '', 'echelles': echelles,
             'img': exporter_image(im.group(1), 'monstres', mid) if im else None,
             'source': str(f.relative_to(vault)),
         })
+        monstres.extend(annexes(monstres[-1], bloc))
 
 # Monstres AideDD (index : stats de base + lien vers le profil complet)
 # Fiche détaillée (Bestiaire/AideDD/<nom>.md) : texte SRD complet, ou chiffres seuls hors SRD
 def fiche_aidedd(nom):
     f = vault / '05 - Campagne (MD)' / 'Bestiaire' / 'AideDD' / (nom.replace('/', '-') + '.md')
-    if not f.exists(): return ''
-    _, corps = frontmatter(f.read_text(encoding='utf-8'))
+    if not f.exists(): return {}, ''
+    fm, corps = frontmatter(f.read_text(encoding='utf-8'))
+    im = re.search(r'!\[\[([^\]|]+\.(?:png|jpe?g|webp))', corps, re.I)
+    fm['_image'] = im.group(1) if im else None  # illustration du Manuel (exemplaire du MD)
     m = re.search(r'## Statistiques\n(.*)', corps, re.S)
     lic = re.search(r'> \[!info\][^\n]*\n> ([^\n]+)', corps)
-    return (nettoie(m.group(1)) + ('\n\n*' + sans_md(lic.group(1)) + '*' if lic else '')) if m else ''
+    return fm, ((nettoie(m.group(1)) + ('\n\n*' + sans_md(lic.group(1)) + '*' if lic else '')) if m else '')
 _, aid_md = note('05 - Campagne (MD)/Bestiaire/Monstres AideDD.md')
-px_fp = {v: p for v, p in regles['tableFp']}
-deja = {m['nom'].lower() for m in monstres}
 for r in (tables(aid_md)[0] if aid_md else []):
     mm = re.match(r'\[([^\]]+)\]\(([^)]+)\)', r['Nom'])
     if not mm: continue
     nom, lien = mm.group(1), mm.group(2)
     fpn = fp_num(r['FP'])
+    ffm, fbloc = fiche_aidedd(nom)
+    st = stats_monstre(ffm, fbloc) if fbloc else {'ca': nombre(r['CA']), 'init': nombre(r['Init']) or 0, 'pv': nombre(r['PV']), 'vitesse': r['Vitesse'], 'vitesses': {'marche': 9}}
     monstres.append({
         'id': 'aidedd-' + slug(nom), 'nom': nom, 'categorie': 'AideDD',
         'fp': r['FP'], 'fpMin': r['FP'], 'fpMax': r['FP'], 'fpNum': fpn, 'px': px_fp.get(fpn),
-        'taille': r['Taille'], 'type': r['Type'], 'ca': nombre(r['CA']), 'init': nombre(r['Init']) or 0, 'pv': nombre(r['PV']),
-        'vitesse': r['Vitesse'], 'accroche': '', 'auJeu': '', 'echelles': [], 'img': None, 'lien': lien,
-        'bloc': fiche_aidedd(nom) or f"*{r['Type']} de taille {r['Taille']}, {r['Alignement'].lower()}*{' · légendaire' if r['Légendaire'] else ''}\n\n- **CA** {r['CA']}\n- **PV** {r['PV']}\n- **Initiative** {r['Init']}\n- **Déplacements** {r['Vitesse']}\n- **FP** {r['FP']}\n\n[Profil complet sur AideDD]({lien}) · VO : {r['VO']} · {r['Source']}",
+        'taille': r['Taille'], 'type': r['Type'], **st, 'accroche': '', 'auJeu': '', 'echelles': [], 'img': exporter_image(ffm['_image'], 'monstres', 'aidedd-' + slug(nom)) if ffm.get('_image') else None, 'lien': lien,
+        'bloc': fbloc or f"*{r['Type']} de taille {r['Taille']}, {r['Alignement'].lower()}*{' · légendaire' if r['Légendaire'] else ''}\n\n- **CA** {r['CA']}\n- **PV** {r['PV']}\n- **Initiative** {r['Init']}\n- **Déplacements** {r['Vitesse']}\n- **FP** {r['FP']}\n\n[Profil complet sur AideDD]({lien}) · VO : {r['VO']} · {r['Source']}",
         'source': '05 - Campagne (MD)/Bestiaire/Monstres AideDD.md',
     })
 
@@ -492,6 +527,18 @@ ecrire('origines.json', {'_source': 'Généré depuis le vault (Origines des Cha
 ecrire('socle.json', {'_source': 'Généré depuis le vault (Races des Chats, Socle commun). Ne pas modifier à la main.', 'socle': socle})
 ecrire('oneshots.json', {'_source': 'Généré depuis le vault (One-shots, section Rencontres prêtes). Ne pas modifier à la main.', 'oneshots': oneshots})
 ecrire('mondes.json', {'_source': 'Généré depuis le vault (01 - Univers/Mondes). Ne pas modifier à la main.', 'mondes': mondes})
+# Homonymes (même créature décrite par deux livres) : on garde les deux, le nom du livre entre parenthèses.
+# Les fiches maison du Bestiaire gardent leur nom : ce sont les versions de référence de la campagne.
+LIVRES = {'Dragons': 'Dragons', 'AideDD': 'Manuel des monstres', 'Évidés': 'Évidés', 'Bestiaire': 'Bestiaire'}
+cle_nom = lambda n: re.sub(r'[^a-z]', '', unicodedata.normalize('NFKD', n.lower()).encode('ascii', 'ignore').decode())
+groupes_noms = {}
+for m in monstres: groupes_noms.setdefault(cle_nom(m['nom']), []).append(m)
+for g in groupes_noms.values():
+    if len({m['categorie'] for m in g}) < 2: continue
+    maison = any(m['categorie'] == 'Bestiaire' for m in g)
+    for m in g:
+        if maison and m['categorie'] == 'Bestiaire': continue
+        m['nom'] = f"{m['nom']} ({LIVRES.get(m['categorie'], m['categorie'])})"
 ecrire('bestiaire.json', {'_source': 'Généré depuis le vault (Bestiaire et Évidés). Ne pas modifier à la main.', 'monstres': monstres})
 print(f'Vault synchronisé : {len(classes) - 1} classes, {len(competences)} compétences, {len(armes) + len(armures) + len(equipement) + len(outils)} objets courants, '
       f'{len(magiques)} objets magiques, {len(herbes)} herbes, {len(sorts)} sorts, {len(races)} races, {len(origines) - 1} origines, {len(socle)} traits du socle, '

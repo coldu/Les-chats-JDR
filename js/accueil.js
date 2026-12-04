@@ -1,6 +1,6 @@
 // Connexion, liste « Mes chats », compte et combat vu par les joueurs.
 import { carteDe } from './carte-rendu.js';
-import { blocCarte, sourceCarte } from './carte-interaction.js';
+import { blocCarte, dessinerCartes, sourceCarte } from './carte-interaction.js';
 import { store } from './store.js';
 import { NOM_CAMPAGNE } from './config.js';
 import { etatPV, ETATS_RESUMES, race, statsDe, vignette } from './data.js';
@@ -83,14 +83,15 @@ export function viewCombatJoueur() {
   const cb = S.combatPub;
   if (!cb?.actif) return shell({ title: 'Combat', back: S.user?.isMD ? '#/panel' : undefined, body: '<div class="card empty"><div class="big">🕊</div><p>Pas de combat en cours.</p></div>' });
   const mes = new Set(S.cats.filter((c) => c.ownerUid === S.user.uid).map((c) => c.id));
-  const body = `
+  const body = `<div class="combat-joueur ${cb.carte ? 'avec-carte' : ''}"><div class="cj-carte">
     <div class="combat-head card">
       <div><span class="muted small">Round</span><div class="round">${cb.round}</div></div>
       <div class="grow"><span class="muted small">Au tour de</span><div class="tour-de">${esc(cb.combattants[cb.tour]?.nom || '—')}</div></div>
+      ${cb.combattants[cb.tour]?.type === 'chat' && mes.has(cb.combattants[cb.tour].catId) ? '<button class="btn gold" data-act="finirTour">✅ Finir mon tour</button>' : ''}
     </div>
-    ${cb.carte ? `<div class="card mt-6">${blocCarte('public')}</div>` : ''}
+    ${cb.carte ? `<div class="card mt-6">${blocCarte('public', '', '', { partage: true })}</div>` : cb.carteMasquee ? '<div class="card mt-6 empty"><div class="big">🗺</div><p>Le MD prépare la carte…</p></div>' : ''}
     ${(cb.compteurs || []).map((x) => `<div class="card cpt ${x.val >= x.max ? 'plein' : ''}" style="margin-top:.6rem"><span class="grow"><b>⏳ ${esc(x.nom)}</b><div class="cpt-cases">${Array.from({ length: x.max }, (_, i) => `<span class="${i < x.val ? 'on' : ''}"></span>`).join('')}</div></span><b>${x.val}/${x.max}</b></div>`).join('')}
-    <div class="stack mt-8">${cb.combattants.map((k, i) => {
+    </div><aside class="cj-liste stack" aria-label="Ordre d'initiative">${cb.combattants.map((k, i) => {
       const moi = k.type === 'chat' && mes.has(k.catId);
       const ratio = k.type === 'chat' ? Math.max(0, k.pv / (k.max || 1)) : null;
       return `<div class="card combattant ${k.type} ${i === cb.tour ? 'actif' : ''} ${moi ? 'moi' : ''} ${k.type === 'monstre' && k.etat === 'Hors de combat' ? 'ko' : ''}">
@@ -104,8 +105,8 @@ export function viewCombatJoueur() {
         ${ratio != null ? barrePV(k.max || 1, Math.max(0, k.pv), k.temp || 0) : ''}
         ${(k.etats || []).length ? `<div class="chips mt-4">${k.etats.map((x) => `<span class="chip on" title="${esc(ETATS_RESUMES[x] || '')}">${esc(x)}</span>`).join('')}</div>` : ''}
       </div>`;
-    }).join('')}</div>`;
-  return shell({ title: '⚔ Combat', back: S.user?.isMD ? '#/panel' : undefined, body });
+    }).join('')}</aside></div>`;
+  return shell({ title: '⚔ Combat', back: S.user?.isMD ? '#/panel' : undefined, body, wide: cb.carte ? 'full' : false });
 }
 
 export function viewCompte() {
@@ -175,14 +176,47 @@ Object.assign(actions, {
 sourceCarte('public', () => {
   const cb = S.combatPub; if (!cb?.carte) return null;
   const mes = new Set(S.cats.filter((c) => c.ownerUid === S.user?.uid).map((c) => c.id));
+  const actif = cb.combattants[cb.tour];
+  const stats = (j) => statsDe(S.cats.find((c) => c.id === j.catId) || {});
+  const vitesse = (j) => stats(j).vitesse;
   return {
     carte: carteDe(cb.carte),
-    jetons: cb.combattants.filter((k) => k.pos).map((k, i) => ({
+    jetons: cb.combattants.map((k, i) => ({ k, i })).filter(({ k }) => k.pos).map(({ k, i }) => ({
       k: k.k, x: k.pos.x, y: k.pos.y, nom: k.nom, camp: k.type === 'chat' ? 'joueurs' : 'ennemis', img: vignette(k.img) || null, catId: k.catId,
-      actif: i === cb.tour, ko: k.type === 'chat' ? k.pv <= 0 : k.etat === 'Hors de combat', sel: k.type === 'chat' && mes.has(k.catId),
+      chemin: k.chemin?.length ? k.chemin : [k.depart || k.pos],
+      actif: i === cb.tour, ko: k.type === 'chat' ? k.pv <= 0 : k.etat === 'Hors de combat', etats: k.etats || [],
       lettre: (k.nom || '?').slice(0, 2).toUpperCase(), num: (k.nom || '').match(/(\d+)$/)?.[1] || '',
     })),
-    vitesse: (j) => statsDe(S.cats.find((c) => c.id === j.catId) || {}).vitesse,
+    combat: String(cb.debut || 0),
+    vitesse,
     cercle: (j) => mes.has(j.catId),
+    // Son chat est sélectionné d'office pendant son tour : zone restante en bleu, un clic sur une case le déplace
+    auto: () => (actif?.type === 'chat' && mes.has(actif.catId) && actif.pos ? actif.k : null),
+    fil: () => (actif?.chemin?.length > 1 ? actif.chemin : null),
+    deplacable: (j) => (!mes.has(j.catId) ? 'Tu ne peux déplacer que ton chat.' : actif?.k !== j.k ? 'Tu pourras déplacer ton chat pendant son tour.' : true),
+    parcours: (j) => {
+      if (actif?.k !== j.k || !mes.has(j.catId)) return null;
+      const s = stats(j);
+      return { chemin: j.chemin, vitesses: { marche: s.vitesse, vol: s.vol, nage: s.nage, escalade: s.escalade }, ignore: actif.ignoreDifficile, bonus: actif.bonusDep };
+    },
+    // Le MD reçoit le trajet, le vérifie et l'applique ; en attendant, le jeton bouge tout de suite ici
+    deplacer: (k, x, y, chemin) => {
+      const z = cb.combattants.find((v) => v.k === k); if (!z) return;
+      z.pos = { x, y }; z.chemin = chemin; dessinerCartes();
+      envoyerTour(z, {});
+    },
   };
 });
+
+// Demande au MD (collection « deplacements ») : trajet du tour, et éventuellement fin du tour
+function envoyerTour(z, plus) {
+  const cb = S.combatPub;
+  const chemin = z.chemin?.length ? z.chemin : z.pos ? [z.pos] : []; // sans carte : seulement la fin du tour
+  return store.setDocument('deplacements', z.catId, { x: z.pos?.x ?? 0, y: z.pos?.y ?? 0, k: z.k, chemin, tour: `${cb.debut || 0}:${cb.round}:${z.k}`, t: Date.now(), ownerUid: S.user.uid, ...plus })
+    .then(() => true, (e) => { console.warn(e); toast(e?.code === 'permission-denied' ? 'Refusé par Firestore : les règles doivent être redéployées.' : 'Demande non transmise au MD (connexion ?).'); return false; });
+}
+actions.finirTour = () => {
+  const cb = S.combatPub; const z = cb?.combattants[cb.tour];
+  if (z?.type !== 'chat' || !S.cats.some((c) => c.id === z.catId && c.ownerUid === S.user?.uid)) return;
+  envoyerTour(z, { fin: true }).then((ok) => { if (ok) toast('Tour terminé : le MD passe au suivant.'); });
+};

@@ -1,12 +1,17 @@
 // Battle map : génération cohérente par thème et placement des combattants (fonctions pures, testées).
-// Une carte = grille de cases { bloque, eau, couches: [{ t: tuile, r: quart de tour }] }, déterministe pour une graine.
+// Une carte = grille de cases { bloque, eau, difficile, couches: [{ t: tuile, r: quart de tour }] }, déterministe pour une graine.
 // Tuiles : Kenney « Scribble Dungeons » (CC0), dans assets/tuiles/. Une case = 1,5 m.
 
 export const THEMES = {
   donjon: { nom: 'Donjon', bordFerme: true },
   grotte: { nom: 'Grotte', bordFerme: true },
+  caveArene: { nom: 'Cave (arène)', bordFerme: true },
   foret: { nom: 'Forêt', bordFerme: false },
+  foretArene: { nom: 'Forêt (arène)', bordFerme: false },
   ville: { nom: 'Ville', bordFerme: false },
+  taverne: { nom: 'Taverne', bordFerme: true },
+  sousSol: { nom: 'Sous-sol', bordFerme: true },
+  sousSolArene: { nom: 'Sous-sol (arène)', bordFerme: true },
 };
 
 export const DISPOSITIONS = {
@@ -32,32 +37,130 @@ export function tailleSuggeree(n) {
 export const distanceCases = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
 export const enMetres = (cases) => `${String(Math.round(cases * METRES_PAR_CASE * 10) / 10).replace('.', ',')} m`;
 
-// Cases atteignables avec une vitesse donnée (en mètres) : diagonales autorisées sans couper un coin bloqué,
-// l'eau compte double (terrain difficile), les autres combattants ne bloquent pas le passage mais pas l'arrêt.
-export function zoneDeplacement(carte, depart, metres, occupees = []) {
-  const max = Math.floor(metres / METRES_PAR_CASE);
-  const { w, h, cases } = carte;
-  const pris = new Set(occupees.map((p) => `${p.x},${p.y}`));
-  const cout = new Map([[`${depart.x},${depart.y}`, 0]]);
-  const file = [[depart.x, depart.y, 0]];
+// ── Déplacement ──
+// Options : { mode: 'marche' | 'vol' | 'nage' | 'escalade', ignore: terrain difficile ignoré (objet, sort),
+//   bloquants: cases des ennemis (infranchissables), bonus: mètres en plus accordés par le MD }
+export const MODES = { marche: '🚶 Marche', vol: '🕊 Vol', nage: '🏊 Nage', escalade: '🧗 Escalade' };
+// Vitesse d'un mode : un nombre seul est la vitesse de marche
+export const vitesseMode = (v, m = 'marche') => (typeof v === 'number' ? (m === 'marche' ? v : 0) : Number(v?.[m]) || 0);
+const casesDe = (metres) => Math.floor(metres / METRES_PAR_CASE + 1e-9);
+
+// Coût pour entrer dans une case selon le mode (Infinity : impossible). Roche et murs : jamais ;
+// mobilier, arbres, rochers : franchis en volant ou en escaladant ; eau : double sauf à la nage ou en vol ;
+// terrain difficile : double sauf en vol ou si on l'ignore.
+export function coutCase(k, o = {}) {
+  const m = o.mode || 'marche';
+  if (k.bloque) return k.massif !== false || (m !== 'vol' && m !== 'escalade') ? Infinity : 1;
+  if (k.eau) return m === 'nage' || m === 'vol' ? 1 : 2;
+  if (k.difficile) return m === 'vol' || o.ignore ? 1 : 2;
+  return 1;
+}
+// Peut-on s'arrêter sur cette case (pas sur un meuble, un arbre…) ?
+const arret = (carte, p) => !carte.cases[p.y]?.[p.x]?.bloque;
+const dansCarte = (carte, x, y) => x >= 0 && y >= 0 && x < carte.w && y < carte.h;
+// Changer de niveau : gratuit par un escalier ou une pente (un niveau à la fois) et en vol ; sinon on escalade la paroi
+// (3 m par niveau : 2 cases avec une vitesse d'escalade, 4 sans, en montant comme en descendant)
+export function coutNiveau(a, b, o = {}) {
+  const d = Math.abs((b.h || 0) - (a.h || 0));
+  if (!d || o.mode === 'vol' || (d === 1 && (a.rampe || b.rampe))) return 0;
+  return d * (METRES_PAR_NIVEAU / METRES_PAR_CASE) * (o.mode === 'escalade' ? 1 : 2);
+}
+// Pas d'une case à une voisine : praticable pour ce mode, pas sur un ennemi, sans couper un coin infranchissable
+function pas(carte, x, y, nx, ny, o, ennemis) {
+  if (!dansCarte(carte, nx, ny) || ennemis.has(`${nx},${ny}`)) return Infinity;
+  const c = coutCase(carte.cases[ny][nx], o);
+  if (c === Infinity) return c;
+  if (nx !== x && ny !== y && (coutCase(carte.cases[y][nx], o) === Infinity || coutCase(carte.cases[ny][x], o) === Infinity)) return Infinity;
+  return c + coutNiveau(carte.cases[y][x], carte.cases[ny][nx], o);
+}
+// Plus courts chemins depuis une case (Dijkstra, diagonale = 1 case) dans la limite de max cases.
+// À coût égal, le trajet le plus court à vol d'oiseau : des lignes droites plutôt que des zigzags.
+function parcourir(carte, depart, max, o = {}) {
+  const ennemis = new Set((o.bloquants || []).map((p) => `${p.x},${p.y}`));
+  const d0 = `${depart.x},${depart.y}`;
+  const cout = new Map([[d0, 0]]); const lg = new Map([[d0, 0]]); const prec = new Map();
+  const file = [[depart.x, depart.y, 0, 0]];
   while (file.length) {
-    file.sort((a, b) => a[2] - b[2]);
-    const [x, y, c] = file.shift();
-    if (c > (cout.get(`${x},${y}`) ?? Infinity)) continue;
+    file.sort((a, b) => a[2] - b[2] || a[3] - b[3]);
+    const [x, y, c, l] = file.shift();
+    if (c > cout.get(`${x},${y}`) || (c === cout.get(`${x},${y}`) && l > lg.get(`${x},${y}`) + 1e-9)) continue;
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
       if (!dx && !dy) continue;
       const nx = x + dx; const ny = y + dy;
-      if (nx < 0 || ny < 0 || nx >= w || ny >= h || cases[ny][nx].bloque) continue;
-      if (dx && dy && (cases[y][nx].bloque || cases[ny][x].bloque)) continue; // pas de coin coupé
-      const nc = c + (cases[ny][nx].eau ? 2 : 1);
-      if (nc > max || nc >= (cout.get(`${nx},${ny}`) ?? Infinity)) continue;
-      cout.set(`${nx},${ny}`, nc);
-      file.push([nx, ny, nc]);
+      const pc = pas(carte, x, y, nx, ny, o, ennemis);
+      if (pc === Infinity) continue;
+      const nc = c + pc; const nl = l + (dx && dy ? Math.SQRT2 : 1); const kk = `${nx},${ny}`;
+      if (nc > max) continue;
+      const vc = cout.get(kk) ?? Infinity;
+      if (nc > vc || (nc === vc && nl >= lg.get(kk) - 1e-9)) continue;
+      cout.set(kk, nc); lg.set(kk, nl); prec.set(kk, `${x},${y}`);
+      file.push([nx, ny, nc, nl]);
     }
   }
+  return { cout, prec };
+}
+
+// Cases où l'on peut finir son déplacement avec une vitesse donnée (en mètres) : diagonales autorisées sans couper
+// un coin, eau et terrain difficile comptés double, alliés traversables (mais pas d'arrêt), ennemis infranchissables.
+export function zoneDeplacement(carte, depart, metres, occupees = [], o = {}) {
+  const { cout } = parcourir(carte, depart, casesDe(metres), o);
   cout.delete(`${depart.x},${depart.y}`);
-  for (const k of pris) cout.delete(k);
+  for (const p of occupees) cout.delete(`${p.x},${p.y}`);
+  for (const k of [...cout.keys()]) { const [x, y] = k.split(',').map(Number); if (!arret(carte, { x, y })) cout.delete(k); }
   return cout; // « x,y » → nombre de cases dépensées
+}
+
+// ── Parcours d'un tour (fil d'Ariane) : cases depuis la case de départ du tour, chacune avec son mode (m) ──
+export const coutChemin = (carte, chemin, o = {}) => chemin.slice(1).reduce((s, p, i) => {
+  const a = chemin[i]; const om = { ...o, mode: p.m || 'marche' };
+  return s + coutCase(carte.cases[p.y][p.x], om) + coutNiveau(carte.cases[a.y][a.x], carte.cases[p.y][p.x], om);
+}, 0);
+// Mètres qu'il reste dans le mode choisi (en changeant de mode, ce qui est déjà parcouru est décompté)
+export const resteMetres = (carte, chemin, vitesses, o = {}) => Math.max(0, vitesseMode(vitesses, o.mode) + (o.bonus || 0) - coutChemin(carte, chemin, o) * METRES_PAR_CASE);
+// Parcours conforme : cases voisines, praticables dans le mode de chaque pas, jamais plus loin que la vitesse
+// de ce mode, arrivée sur une case libre où l'on peut s'arrêter
+export function cheminValide(carte, chemin, vitesses, occupees = [], o = {}) {
+  if (!Array.isArray(chemin) || !chemin.length) return false;
+  const ennemis = new Set((o.bloquants || []).map((p) => `${p.x},${p.y}`));
+  let depense = 0;
+  for (let i = 1; i < chemin.length; i++) {
+    const a = chemin[i - 1]; const b = chemin[i]; const om = { ...o, mode: b?.m || 'marche' };
+    if (!MODES[om.mode] || !Number.isInteger(b?.x) || !Number.isInteger(b?.y) || Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)) !== 1) return false;
+    const c = pas(carte, a.x, a.y, b.x, b.y, om, ennemis);
+    depense += c;
+    if (c === Infinity || depense > casesDe(vitesseMode(vitesses, om.mode) + (o.bonus || 0))) return false;
+  }
+  const fin = chemin.at(-1);
+  return chemin.length === 1 || (arret(carte, fin) && !occupees.some((p) => p.x === fin.x && p.y === fin.y));
+}
+// Nouveau parcours vers une case : revenir sur ses pas rend le mouvement (le fil est coupé à cette case),
+// sinon le plus court chemin depuis la position actuelle, dans le mode choisi, avec ce qu'il reste. null si impossible.
+export function prolongerChemin(carte, chemin, cible, vitesses, occupees = [], o = {}) {
+  const i = chemin.findIndex((p) => p.x === cible.x && p.y === cible.y);
+  if (i >= 0) return chemin.slice(0, i + 1);
+  if (!arret(carte, cible) || occupees.some((p) => p.x === cible.x && p.y === cible.y)) return null;
+  const ici = chemin.at(-1); const mode = o.mode || 'marche';
+  const reste = casesDe(vitesseMode(vitesses, mode) + (o.bonus || 0)) - coutChemin(carte, chemin, o);
+  const { cout, prec } = parcourir(carte, ici, reste, o);
+  if (!cout.has(`${cible.x},${cible.y}`)) return null;
+  const suite = []; let c = `${cible.x},${cible.y}`;
+  while (c && c !== `${ici.x},${ici.y}`) { const [x, y] = c.split(',').map(Number); suite.unshift(mode === 'marche' ? { x, y } : { x, y, m: mode }); c = prec.get(c); }
+  return [...chemin, ...suite];
+}
+// Zone encore atteignable (depuis la position actuelle, avec ce qu'il reste), plus les cases du fil (retour en arrière)
+export function zoneRestante(carte, chemin, vitesses, occupees = [], o = {}) {
+  const zone = zoneDeplacement(carte, chemin.at(-1), resteMetres(carte, chemin, vitesses, o), occupees, o);
+  for (const p of chemin.slice(0, -1)) if (arret(carte, p) && !occupees.some((x) => x.x === p.x && x.y === p.y)) zone.set(`${p.x},${p.y}`, 0);
+  return zone;
+}
+
+// Vitesses lues dans un texte de bestiaire (« 12 m, vol 24 m, nage 6 m », « 4,5 m ») ; marche 9 m si rien n'est indiqué
+export function vitessesDuTexte(t) {
+  const s = String(t || '').toLowerCase().replace(/(\d),(\d)/g, '$1.$2');
+  const n = (re) => { const x = s.match(re); return x ? Number(x[1]) : 0; };
+  const premier = s.match(/^\s*(\d+(?:\.\d+)?)\s*m/);
+  const marche = premier ? Number(premier[1]) : /(vol|nage|escalade)[^\d]*\d/.test(s) ? 0 : 9; // « 0 m, vol 12 m » : ne marche pas
+  return { marche, vol: n(/vol[^\d]*(\d+(?:[.,]\d+)?)/), nage: n(/nage[^\d]*(\d+(?:[.,]\d+)?)/), escalade: n(/escalade[^\d]*(\d+(?:[.,]\d+)?)/), creusement: n(/(?:creusement|fouissage|fouissement)[^\d]*(\d+(?:[.,]\d+)?)/) };
 }
 
 // Générateur pseudo-aléatoire déterministe (mulberry32)
@@ -120,13 +223,34 @@ function poser(c, x, y, t, r, bloquant = false) {
 
 // ── Donjon : salles reliées par des couloirs, une grande salle centrale pour le combat ──
 function donjon(c, r, n) {
+  planDeSalles(c, r, n, {
+    salle: [3, 6, 3, 5], couloirLarge: 0.35,
+    sol: () => (r() < 0.12 ? 'tiles_cracked' : r() < 0.04 ? 'tiles_decorative' : 'tiles'), solCentre: 'tiles_center',
+    meubles: (i) => (i === 0 ? ['barrel', 'barrels', 'crate', 'crate_small', 'chest'] : r.choix([['bed', 'chair', 'table', 'chest'], ['coffin', 'coffin', 'crate_small'], ['barrels_stacked', 'barrels', 'crate', 'cart'], ['table', 'chair', 'chair', 'barrel']])),
+    escalier: ['stairs_down', 'stairs_down_detail', 'trap_door'], couloir: ['trap', 'trapdoor_round', 'trapdoor_square', 'puddle'],
+  });
+}
+
+// ── Sous-sol : caves et réserves étroites, plancher, tonneaux et caisses, couloirs d'une case ──
+function sousSol(c, r, n) {
+  planDeSalles(c, r, n, {
+    salle: [2, 5, 2, 4], couloirLarge: 0, densite: 55,
+    sol: () => (r() < 0.6 ? 'wood' : r() < 0.5 ? 'tile' : 'tiles_cracked'), solCentre: null,
+    meubles: (i) => (i === 0 ? ['barrel', 'barrels', 'crate', 'crate_small'] : r.choix([['barrels_stacked', 'barrels', 'barrel'], ['crate', 'crate_small', 'crate'], ['table', 'chair', 'barrel'], ['bed', 'chest', 'crate_small']])),
+    escalier: ['stairs_down', 'stairs_down_detail', 'trap_door', 'trapdoor_square'], couloir: ['puddle', 'crate_small', 'barrel', 'planks'],
+    remplissage: 9,
+  });
+}
+
+// Salles reliées par des couloirs (donjon, sous-sol), une salle centrale pour le combat
+function planDeSalles(c, r, n, o) {
   const h = c.length; const w = c[0].length;
   const cx = Math.floor(w / 2); const cy = Math.floor(h / 2);
   // Salle centrale assez grande pour la mêlée, mais pas plus de la moitié de la carte : place pour les autres salles
   const rw = Math.max(5, Math.min(Math.floor(w * 0.4), Math.round(Math.sqrt(n * 6)) + 2)); const rh = Math.max(4, Math.min(Math.floor(h * 0.45), Math.round(rw * 0.7)));
   const salles = [{ x0: cx - Math.floor(rw / 2), y0: cy - Math.floor(rh / 2), x1: cx - Math.floor(rw / 2) + rw - 1, y1: cy - Math.floor(rh / 2) + rh - 1 }];
-  for (let essai = 0; essai < 120 && salles.length < 3 + Math.floor((w * h) / 70); essai++) {
-    const sw = r.entre(3, 6); const sh = r.entre(3, 5);
+  for (let essai = 0; essai < 160 && salles.length < 3 + Math.floor((w * h) / (o.densite || 70)); essai++) {
+    const sw = r.entre(o.salle[0], o.salle[1]); const sh = r.entre(o.salle[2], o.salle[3]);
     const s = { x0: r.entre(1, w - sw - 1), y0: r.entre(1, h - sh - 1) };
     s.x1 = s.x0 + sw - 1; s.y1 = s.y0 + sh - 1;
     if (salles.some((o) => s.x0 <= o.x1 + 1 && s.x1 >= o.x0 - 1 && s.y0 <= o.y1 + 1 && s.y1 >= o.y0 - 1)) continue;
@@ -138,27 +262,27 @@ function donjon(c, r, n) {
     const a = salles[i]; const ax = Math.floor((a.x0 + a.x1) / 2); const ay = Math.floor((a.y0 + a.y1) / 2);
     const b = salles.slice(0, i).reduce((m, o) => { const d = Math.abs((o.x0 + o.x1) / 2 - ax) + Math.abs((o.y0 + o.y1) / 2 - ay); return d < m.d ? { o, d } : m; }, { d: Infinity }).o;
     const bx = Math.floor((b.x0 + b.x1) / 2); const by = Math.floor((b.y0 + b.y1) / 2);
-    const large = r() < 0.35 ? 1 : 0;
+    const large = r() < o.couloirLarge ? 1 : 0;
     if (r() < 0.5) { creuser(c, Math.min(ax, bx), ay, Math.max(ax, bx), ay + large); creuser(c, bx, Math.min(ay, by), bx + large, Math.max(ay, by)); }
     else { creuser(c, ax, Math.min(ay, by), ax + large, Math.max(ay, by)); creuser(c, Math.min(ax, bx), by, Math.max(ax, bx), by + large); }
   }
   relier(c, cx, cy);
   // Sols : dalles, avec variantes fissurées et décorées
-  c.forEach((l) => l.forEach((k) => { if (!k.bloque) k.sol = r() < 0.12 ? 'tiles_cracked' : r() < 0.04 ? 'tiles_decorative' : 'tiles'; }));
+  c.forEach((l) => l.forEach((k) => { if (!k.bloque) k.sol = o.sol(); }));
   const centre = salles[0];
-  for (let y = centre.y0 + 1; y < centre.y1; y++) for (let x = centre.x0 + 1; x < centre.x1; x++) if (c[y]?.[x] && !c[y][x].bloque && r() < 0.5) c[y][x].sol = 'tiles_center';
+  if (o.solCentre) for (let y = centre.y0 + 1; y < centre.y1; y++) for (let x = centre.x0 + 1; x < centre.x1; x++) if (c[y]?.[x] && !c[y][x].bloque && r() < 0.5) c[y][x].sol = o.solCentre;
   // Mobilier contre les murs des salles, pièges dans les couloirs, un escalier
   const contreMur = (x, y) => VOISINS.findIndex(([dx, dy]) => !libre(c, x + dx, y + dy));
   for (const [i, s] of salles.entries()) {
-    const meubles = i === 0 ? ['barrel', 'barrels', 'crate', 'crate_small', 'chest'] : r.choix([['bed', 'chair', 'table', 'chest'], ['coffin', 'coffin', 'crate_small'], ['barrels_stacked', 'barrels', 'crate', 'cart'], ['table', 'chair', 'chair', 'barrel']]);
-    for (let k = 0; k < Math.max(1, Math.round(((s.x1 - s.x0) * (s.y1 - s.y0)) / 12)); k++) {
+    const meubles = o.meubles(i);
+    for (let k = 0; k < Math.max(1, Math.round(((s.x1 - s.x0 + 1) * (s.y1 - s.y0 + 1)) / (o.remplissage || 12))); k++) {
       const x = r.entre(s.x0, s.x1); const y = r.entre(s.y0, s.y1);
       const m = contreMur(x, y);
       if (m >= 0) poser(c, x, y, r.choix(meubles), m, !['chair', 'crate_small'].includes(meubles[0]) && r() < 0.6);
     }
   }
-  const sx = salles.at(-1); poser(c, sx.x0, sx.y0, r.choix(['stairs_down', 'stairs_down_detail', 'trap_door']), 0);
-  c.forEach((l, y) => l.forEach((k, x) => { if (!k.bloque && contreMur(x, y) < 0 && r() < 0.012) poser(c, x, y, r.choix(['trap', 'trapdoor_round', 'trapdoor_square', 'puddle']), 0); }));
+  const sx = salles.at(-1); poser(c, sx.x0, sx.y0, r.choix(o.escalier), 0);
+  c.forEach((l, y) => l.forEach((k, x) => { if (!k.bloque && contreMur(x, y) < 0 && r() < 0.012) poser(c, x, y, r.choix(o.couloir), 0); }));
 }
 
 // ── Grotte : automate cellulaire, une caverne centrale dégagée, des flaques et de la végétation ──
@@ -185,6 +309,86 @@ function grotte(c, r, n) {
   for (const [x, y, k] of libres) if (Math.hypot(x - ex, y - ey) < r.entre(1, 3) && r() < 0.8) { k.eau = true; k.sol = 'water'; }
   for (const [x, y, k] of libres) if (!k.eau && r() < 0.05) poser(c, x, y, r.choix(['puddle', 'plants', 'plants', 'crate_small']), r.entre(0, 3));
   if (r() < 0.5) { const [x, y] = r.choix(libres); poser(c, x, y, 'campfire', 0); }
+}
+
+// ── Arènes : une seule pièce, carrée ou ronde, avec peu d'obstacles ──
+function arene(c, r, o) {
+  const h = c.length; const w = c[0].length;
+  const cx = (w - 1) / 2; const cy = (h - 1) / 2;
+  const marge = o.marge ?? 1;
+  const rond = o.forme === 'rond' || (o.forme !== 'carre' && r() < 0.5);
+  // Bord légèrement irrégulier (roche) : quelques harmoniques aléatoires de l'angle
+  const ph = [r() * 6.28, r() * 6.28, r() * 6.28];
+  const bosse = (a) => (o.irregulier ? 0.06 * Math.sin(3 * a + ph[0]) + 0.04 * Math.sin(5 * a + ph[1]) + 0.03 * Math.sin(8 * a + ph[2]) : 0);
+  const rx = w / 2 - marge - 0.5; const ry = h / 2 - marge - 0.5;
+  c.forEach((l, y) => l.forEach((k, x) => {
+    const dx = (x - cx) / rx; const dy = (y - cy) / ry; const a = Math.atan2(dy, dx);
+    const dedans = rond ? Math.hypot(dx, dy) <= 1 + bosse(a) : Math.max(Math.abs(dx), Math.abs(dy)) <= 1 + bosse(a) * 0.6;
+    k.bloque = !dedans;
+    if (dedans) k.sol = o.sol();
+    else if (o.dehors) { k.sol = o.dehors.sol; k.decor = { t: o.dehors.t, r: (x * 3 + y * 5) % 4 }; }
+  }));
+  // Obstacles épars (piliers, rochers, arbres, tonneaux…), loin du centre et les uns des autres
+  const libres = c.flatMap((l, y) => l.map((k, x) => [x, y, k])).filter(([, , k]) => !k.bloque);
+  const nb = Math.max(2, Math.round(libres.length / (o.espacement || 55)));
+  const poses = [];
+  for (let essai = 0; essai < 300 && poses.length < nb; essai++) {
+    const [x, y, k] = r.choix(libres);
+    if (Math.hypot((x - cx) / rx, (y - cy) / ry) < 0.3 || poses.some(([px, py]) => Math.abs(px - x) + Math.abs(py - y) < 4)) continue;
+    const ob = r.choix(o.obstacles);
+    if (ob === 'pilier') { k.bloque = true; k.sol = null; } else poser(c, x, y, ob, r.entre(0, 3), true);
+    poses.push([x, y]);
+  }
+  for (const [x, y, k] of libres) if (!k.bloque && !k.decor && r() < (o.details ? 0.04 : 0)) poser(c, x, y, r.choix(o.details), r.entre(0, 3));
+  if (o.coin) { const [x, y] = r.choix(libres.filter(([xx, yy, k]) => !k.bloque && Math.hypot((xx - cx) / rx, (yy - cy) / ry) > 0.75)) || []; if (x != null) poser(c, x, y, r.choix(o.coin), 0); }
+}
+function caveArene(c, r) {
+  arene(c, r, { irregulier: true, sol: () => (r() < 0.12 ? 'tiles_cracked' : null), obstacles: ['pilier', 'pilier', 'puddle', 'crate_small'], details: ['puddle', 'plants'], espacement: 45 });
+}
+function foretArene(c, r) {
+  arene(c, r, { forme: 'rond', marge: 2, irregulier: true, sol: () => 'grass', dehors: { sol: 'grass', t: 'tree' }, obstacles: ['tree', 'tree', 'planks', 'puddle'], details: ['plants', 'plants', 'puddle'], coin: ['campfire'], espacement: 60 });
+}
+function sousSolArene(c, r) {
+  arene(c, r, { forme: r() < 0.75 ? 'carre' : 'rond', sol: () => (r() < 0.7 ? 'wood' : 'tiles_cracked'), obstacles: ['pilier', 'barrels', 'barrels_stacked', 'crate'], details: ['planks', 'crate_small', 'puddle'], coin: ['stairs_down', 'trap_door'], espacement: 50 });
+}
+
+// ── Taverne : grande salle (tables et bancs), comptoir, cheminée, cuisine-réserve, porte d'entrée ──
+function taverne(c, r, n) {
+  const h = c.length; const w = c[0].length;
+  creuser(c, 1, 1, w - 2, h - 2);
+  // Cuisine et réserve d'un côté, séparées par une cloison percée d'un passage
+  const cote = r() < 0.5 ? 'g' : 'd';
+  const lc = Math.max(4, Math.round(w * 0.28));
+  const xc = cote === 'g' ? lc : w - 1 - lc; // colonne de la cloison
+  const passage = r.entre(2, h - 3);
+  for (let y = 1; y < h - 1; y++) if (Math.abs(y - passage) > 0) c[y][xc].bloque = true;
+  c.forEach((l) => l.forEach((k, x) => { if (!k.bloque) k.sol = (cote === 'g' ? x < xc : x > xc) ? (r() < 0.8 ? 'tiles' : 'tiles_cracked') : 'wood'; }));
+  const salle = cote === 'g' ? [xc + 1, w - 2] : [1, xc - 1];
+  const cuisine = cote === 'g' ? [1, xc - 1] : [xc + 1, w - 2];
+  // Comptoir le long de la cloison, côté salle, en laissant le passage libre
+  const xComptoir = cote === 'g' ? xc + 2 : xc - 2;
+  for (let y = 2; y < h - 2; y++) if (Math.abs(y - passage) > 1 && y % 7 !== 0) poser(c, xComptoir, y, 'table', 1, true);
+  // Cheminée au fond de la salle, tapis devant
+  const xf = Math.round((salle[0] + salle[1]) / 2);
+  poser(c, xf, 1, 'campfire', 0); poser(c, xf, 2, 'carpet', 0);
+  // Tables entourées de chaises, en quinconce dans la salle (en laissant le centre plus dégagé pour le combat)
+  const cx = Math.floor((salle[0] + salle[1]) / 2); const cy = Math.floor(h / 2);
+  for (let y = 4; y < h - 3; y += 4) {
+    for (let x = salle[0] + 3 + ((y / 4) % 2) * 2; x < salle[1] - 1; x += 5) {
+      if (Math.abs(x - cx) < 2 && Math.abs(y - cy) < 2) continue;
+      if (!poser(c, x, y, 'table', r.entre(0, 1), true)) continue;
+      for (const [dx, dy, rot] of [[-1, 0, 1], [1, 0, 3], [0, -1, 2], [0, 1, 0]]) if (r() < 0.75) poser(c, x + dx, y + dy, 'chair', rot);
+    }
+  }
+  // Cuisine et réserve : tonneaux et caisses contre les murs, une table de travail
+  for (let y = 1; y < h - 1; y++) for (const x of [cuisine[0], cuisine[1]]) if (r() < 0.45) poser(c, x, y, r.choix(['barrels_stacked', 'barrels', 'barrel', 'crate', 'crate_small', 'chest']), r.entre(0, 3), r() < 0.7);
+  poser(c, Math.round((cuisine[0] + cuisine[1]) / 2), Math.round(h / 3), 'table', 0, true);
+  poser(c, Math.round((cuisine[0] + cuisine[1]) / 2), h - 3, 'trap_door', 0);
+  // Porte d'entrée dans le mur sud de la salle
+  const xp = r.entre(salle[0] + 1, salle[1] - 1);
+  c[h - 2][xp].porte = { t: 'door_closed', r: 2 };
+  if (c[h - 2][xp].decor) { c[h - 2][xp].decor = null; c[h - 2][xp].bloque = false; }
+  void n;
 }
 
 // ── Forêt : herbe, arbres (bloquants) hors de la clairière, un sentier qui traverse, parfois un étang ──
@@ -254,7 +458,7 @@ export function genererCarte({ theme = 'donjon', w = 16, h = 12, graine = 1, n =
   const r = aleatoire(graine);
   const th = THEMES[theme] ? theme : 'donjon';
   const c = grille(w, h, true);
-  ({ donjon, grotte, foret, ville })[th](c, r, n);
+  ({ donjon, grotte, caveArene, foret, foretArene, ville, taverne, sousSol, sousSolArene })[th](c, r, n);
   relier(c, Math.floor(w / 2), Math.floor(h / 2), !THEMES[th].bordFerme); // un meuble ou un arbre ne doit jamais isoler une zone
   // Couches dessinées dans l'ordre : sol, chemin, décor, murs, porte
   c.forEach((l) => l.forEach((k) => {
@@ -270,10 +474,102 @@ export function genererCarte({ theme = 'donjon', w = 16, h = 12, graine = 1, n =
     const [dx, dy] = VOISINS[k.porte.r]; const v = c[y + dy]?.[x + dx];
     if (k.bloque || !v?.bloque || v.decor) delete k.porte;
   }));
+  terrainDifficile(c, aleatoire(graine + 101), th);
+  relief(c, aleatoire(graine + 202), th);
   return {
     theme: th, w, h, graine, sentiers,
-    cases: c.map((l) => l.map((k) => ({ bloque: k.bloque, massif: k.bloque && !k.decor, eau: k.eau, couches: k.couches, ...(k.porte ? { porte: k.porte.r } : {}) }))),
+    cases: c.map((l) => l.map((k) => ({
+      bloque: k.bloque, massif: k.bloque && !k.decor, eau: k.eau, couches: k.couches,
+      ...(k.difficile ? { difficile: true } : {}), ...(k.porte ? { porte: k.porte.r } : {}),
+      ...(k.h ? { h: k.h } : {}), ...(k.rampe ? { rampe: true } : {}),
+    }))),
   };
+}
+
+// ── Relief : niveaux de 3 m (h = 1 : estrade, corniche, butte ; h = 2 : sommet ; h = −1 : fosse, ravin) ──
+// Escaliers et pentes (rampe) : on y change de niveau sans escalader. Tirage à part : le reste de la carte ne change pas.
+export const METRES_PAR_NIVEAU = 3;
+const RELIEF = {
+  donjon: { nb: 1, bas: 0.25, taille: [2, 3], pente: false },
+  sousSol: { nb: 1, bas: 0.35, taille: [2, 3], pente: false },
+  sousSolArene: { nb: 1, bas: 0.5, taille: [2, 3], pente: false },
+  grotte: { nb: 3, bas: 0.3, taille: [2, 4], pente: true, sommet: 0.25 },
+  caveArene: { nb: 2, bas: 0.25, taille: [2, 4], pente: true, sommet: 0.2 },
+  foret: { nb: 3, bas: 0.2, taille: [3, 5], pente: true, sommet: 0.35 },
+  foretArene: { nb: 2, bas: 0.15, taille: [2, 4], pente: true, sommet: 0.25 },
+  ville: { nb: 2, bas: 0, taille: [2, 3], pente: false },
+  taverne: { nb: 1, bas: 0, taille: [2, 3], pente: false },
+};
+function relief(c, r, theme) {
+  const p = RELIEF[theme]; if (!p) return;
+  const h = c.length; const w = c[0].length;
+  const pres = (x, y, f) => { for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (f(c[y + dy]?.[x + dx])) return true; return false; };
+  // Case qui peut changer de niveau : pas de roche ni d'eau, pas une porte ni à côté, pas déjà en relief à côté
+  const ok = (x, y) => { const k = c[y]?.[x]; return k && !(k.bloque && !k.decor) && !k.eau && !pres(x, y, (v) => v?.porte); };
+  const nb = Math.max(1, Math.round(p.nb * (w * h) / 600));
+  for (let i = 0, essais = 0; i < nb && essais < 40; essais++) {
+    const x0 = r.entre(2, w - 3); const y0 = r.entre(2, h - 3);
+    if (!ok(x0, y0) || c[y0][x0].bloque || pres(x0, y0, (v) => v?.h)) continue;
+    const rx = r.entre(...p.taille) + 0.5; const ry = r.entre(...p.taille) + 0.5;
+    const niveau = r() < p.bas ? -1 : 1;
+    const bloc = [];
+    for (let y = y0 - 6; y <= y0 + 6; y++) for (let x = x0 - 6; x <= x0 + 6; x++) {
+      const d = ((x - x0) / rx) ** 2 + ((y - y0) / ry) ** 2;
+      if (d <= 1 + (p.pente ? (r() - 0.5) * 0.5 : 0) && ok(x, y) && !pres(x, y, (v) => v?.h && v.h !== niveau && !bloc.includes(v))) bloc.push(c[y][x]);
+    }
+    if (bloc.length < 4) continue;
+    for (const k of bloc) k.h = niveau;
+    // Un sommet (+2) au cœur des grandes buttes
+    if (niveau === 1 && p.sommet && r() < p.sommet && Math.min(rx, ry) >= 3) {
+      for (let y = y0 - 2; y <= y0 + 2; y++) for (let x = x0 - 2; x <= x0 + 2; x++) if (c[y]?.[x]?.h === 1 && ((x - x0) / (rx * 0.45)) ** 2 + ((y - y0) / (ry * 0.45)) ** 2 <= 1) c[y][x].h = 2;
+    }
+    i++;
+  }
+  // Escaliers (constructions) ou pentes (nature) sur les bords : chaque zone surélevée ou creusée a ses accès
+  const bords = [];
+  c.forEach((l, y) => l.forEach((k, x) => {
+    if (!k.h || k.bloque) return;
+    for (const [dx, dy] of VOISINS) { const v = c[y + dy]?.[x + dx]; if (v && !v.bloque && (v.h || 0) !== k.h) { bords.push([x, y, k]); return; } }
+  }));
+  if (p.pente) { for (const [, , k] of bords) if (r() < 0.4) k.rampe = true; }
+  const zones = new Map(); // un ou deux escaliers par zone (repérée par sa première case de bord)
+  for (const [x, y, k] of bords) {
+    const cle = bords.find(([bx, by, bk]) => bk.h === k.h && Math.abs(bx - x) + Math.abs(by - y) <= 6) || [x, y];
+    const z = `${cle[0]},${cle[1]}`; zones.set(z, [...(zones.get(z) || []), [x, y, k]]);
+  }
+  for (const l of zones.values()) {
+    const [x, y, k] = r.choix(l); k.rampe = true;
+    const voisin = l.find(([bx, by]) => Math.abs(bx - x) + Math.abs(by - y) === 1); if (voisin) voisin[2].rampe = true; // escalier de 2 cases
+  }
+  // Pas de relief sous les sentiers : on y monte en pente douce
+  c.forEach((l) => l.forEach((k) => { if (k.sentier && k.h) k.rampe = true; }));
+}
+
+// Terrain difficile (déplacement ×2) : quelques plaques d'éboulis, de broussailles, de gravats ou de débris,
+// jamais sur un chemin, une porte, l'eau ou un décor (tirage à part : le reste de la carte ne change pas)
+const DIFFICILE = { foret: 1.4, foretArene: 1.2, grotte: 1.3, caveArene: 1, ville: 0.6, taverne: 0.4 };
+function terrainDifficile(c, r, theme) {
+  const h = c.length; const w = c[0].length;
+  const ok = (x, y) => { const k = c[y]?.[x]; return k && !k.bloque && !k.eau && !k.sentier && !k.porte && !k.decor; };
+  const nb = Math.round((w * h / 260) * (DIFFICILE[theme] ?? 0.8));
+  for (let i = 0; i < nb; i++) {
+    const x0 = r.entre(1, w - 2); const y0 = r.entre(1, h - 2); const rayon = 0.8 + r() * 1.6;
+    for (let y = y0 - 2; y <= y0 + 2; y++) for (let x = x0 - 2; x <= x0 + 2; x++) {
+      if (ok(x, y) && Math.hypot(x - x0, y - y0) <= rayon + r() * 0.6) c[y][x].difficile = true;
+    }
+  }
+}
+
+// Retouches du MD sur une carte générée : terrain difficile inversé (« x,y »), niveau imposé ({ « x,y »: h })
+// et escaliers inversés (« x,y »)
+export function retoucherCarte(carte, terrain = [], niveaux = {}, rampes = []) {
+  if (!terrain.length && !Object.keys(niveaux).length && !rampes.length) return carte;
+  const cases = carte.cases.map((l) => l.slice());
+  const modifier = (p, f) => { const [x, y] = p.split(',').map(Number); const k = cases[y]?.[x]; if (k && !k.massif) cases[y][x] = { ...k, ...f(k) }; };
+  for (const p of terrain) modifier(p, (k) => (k.bloque ? {} : { difficile: !k.difficile }));
+  for (const [p, n] of Object.entries(niveaux)) modifier(p, () => ({ h: Number(n) || 0 }));
+  for (const p of rampes) modifier(p, (k) => ({ rampe: !k.rampe }));
+  return { ...carte, cases };
 }
 
 // ── Placement des combattants selon la disposition ──

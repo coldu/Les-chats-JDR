@@ -253,16 +253,16 @@ export function projectionCombat() {
   const cb = S.combat;
   if (!cb?.actif) return { actif: false };
   return {
-    actif: true, round: cb.round, tour: cb.tour, carte: cb.carte || null,
+    actif: true, debut: cb.debut || 0, round: cb.round, tour: cb.tour, carte: cb.carte && cb.carteVisible !== false ? cb.carte : null, carteMasquee: !!cb.carte && cb.carteVisible === false,
     compteurs: (cb.compteurs || []).filter((x) => x.visible).map((x) => ({ nom: x.nom, val: x.val, max: x.max })),
     combattants: cb.combattants.map((k) => {
       if (k.type === 'chat') {
         const c = S.cats.find((x) => x.id === k.catId);
         const e = c ? etatPV(c) : { pv: 0, max: 1, temp: 0, humain: false };
-        return { k: k.k, pos: k.pos || null, type: 'chat', catId: k.catId, nom: c?.nom || k.nom, img: c ? imgRace(race(c.race)) : '', pv: e.pv, max: e.max, temp: e.temp, humain: e.humain, etats: k.etats || [] };
+        return { k: k.k, pos: k.pos || null, depart: k.depart || k.pos || null, chemin: k.chemin || null, bonusDep: k.bonusDep || 0, ignoreDifficile: !!k.ignoreDifficile, type: 'chat', catId: k.catId, nom: c?.nom || k.nom, img: c ? imgRace(race(c.race)) : '', pv: e.pv, max: e.max, temp: e.temp, humain: e.humain, etats: k.etats || [] };
       }
       const v = k.vis || {};
-      return { k: k.k, pos: k.pos || null, type: 'monstre', nom: nomPublic(k), img: v.img !== 'masque' && imgCombat(k) ? imgCombat(k) : 'assets/inconnu.svg', etat: etatPublic(k.pv, k.pvMax), etats: k.etats || [] };
+      return { k: k.k, pos: k.pos || null, chemin: k.chemin || null, type: 'monstre', nom: nomPublic(k), img: v.img !== 'masque' && imgCombat(k) ? imgCombat(k) : 'assets/inconnu.svg', etat: etatPublic(k.pv, k.pvMax), etats: k.etats || [] };
     }),
   };
 }
@@ -409,7 +409,8 @@ Object.assign(actions, {
     const ren = S.rencontres.find((x) => x.id === M.rid);
     const compteurs = compteursDe(ren, M.l);
     const carte = creerCarte(M.l, M.carte);
-    saveCombat((cb) => Object.assign(cb, { actif: true, round: 1, tour: 0, carte, combattants: M.l, rencontreId: M.rid || null, groupes: M.rid ? [M.rid] : [], debut: Date.now(), compteurs }));
+    for (const k of M.l) { k.depart = k.pos || null; k.chemin = k.pos ? [k.pos] : null; }
+    saveCombat((cb) => Object.assign(cb, { actif: true, round: 1, tour: 0, carte, carteVisible: false, combattants: M.l, rencontreId: M.rid || null, groupes: M.rid ? [M.rid] : [], debut: Date.now(), compteurs }));
     toast('Le combat commence !');
     if (compteurs.length) setTimeout(() => lancerCompteurs(M.l[0]?.k), 300);
   },
@@ -424,6 +425,7 @@ Object.assign(actions, {
         if (!(k.type === 'monstre' && (k.pv <= 0 || k.objet))) break; // on saute les adversaires à terre et les objets (bougies…)
       }
       const k = cb.combattants[cb.tour];
+      k.depart = k.pos || null; k.chemin = k.pos ? [k.pos] : null; k.bonusDep = 0; // nouveau tour : le fil d'Ariane repart de sa case
       if (k.type === 'monstre') {
         const t = debutTour(capacitesDe(k));
         k.capacites = t.capacites;

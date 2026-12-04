@@ -1,5 +1,6 @@
 // Point d'entrée : aiguillage des pages, événements globaux, démarrage.
 // Le panneau du MD (js/md/) n'est chargé que pour le MD : les joueurs ne le téléchargent jamais.
+import { ecouterAuras } from './carte-interaction.js';
 import { store } from './store.js';
 import {
   S, $app, esc, route, shell, softRender, toast, ficheVerrouillee, monTour,
@@ -218,6 +219,7 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
       }
       S.unsubs.push(store.watchDocument('combatPublic', 'actuel', (d) => { S.combatPub = d; signalerTour(); softRender(); }, err));
       S.unsubs.push(store.watchDocument('combatPublic', 'initiative', (d) => { S.initPub = d; softRender(); }, err));
+      S.unsubs.push(ecouterAuras()); // cercles partagés sur la battle map
       S.unsub = store.watchCats(u, (cats) => {
         S.cats = cats; S.loaded = true;
         signalerTour();

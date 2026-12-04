@@ -74,7 +74,8 @@ export function viewGlossaire() {
     <div class="sheet-tabs mt-4">${[['sorts', '✨ Sorts'], ['objets', '🎒 Objets'], ['dons', '🏅 Dons'], ['manifs', '👁 Manif.'], ['manoeuvres', '⚔ Manœuvres']].map(([k, n]) => `<button class="${tab === k ? 'on' : ''}" data-act="gloChip" data-k="gloTab" data-v="${k}">${n}</button>`).join('')}</div>
     <input type="search" id="gloQ" value="${esc(S.gloQ || '')}" placeholder="Rechercher ${tab === 'sorts' ? 'un sort (français ou anglais)' : opt ? 'par nom, VO ou prérequis' : 'un objet'}" autocomplete="off" class="mt-8">
     ${filtres}
-    <div id="gloRes" class="mt-8">${tab === 'sorts' ? gloSortsRes() : opt ? gloOptionsRes() : gloObjetsRes()}</div>`;
+    <div id="gloRes" class="mt-8">${tab === 'sorts' ? gloSortsRes() : opt ? gloOptionsRes() : gloObjetsRes()}</div>
+    <p class="muted small mt-10">📜 Contenu sous licence : sorts, objets, dons, bestiaire et règles viennent du Manuel des joueurs, du Manuel des monstres, du Guide du maître, d'AideDD (SRD 5.1, CC-BY-4.0) et d'autres ouvrages possédés par le MD. Usage privé de la table : ne pas copier ni diffuser.</p>`;
   return shell({ title: 'Glossaire', body });
 }
 

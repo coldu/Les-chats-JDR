@@ -11,6 +11,7 @@ import { ecrirePresents, lirePresents } from './groupe.js';
 import { chargerBestiaire, panelBestiaire, panelButin, panelMondes, panelSeances } from './preparation.js';
 import { panelCombat, publierCombat } from './combat.js';
 import { carteSauvegarde } from './sauvegarde.js';
+import { ecouterDeplacements } from './carte-ui.js';
 
 export function viewPanel(id) {
   const tab = S.panelTab === 'rencontres' ? 'combat' : S.panelTab || 'table';
@@ -244,6 +245,7 @@ export function initMD() {
   S.unsubs.push(store.watchCol('mondes', null, (l) => { S.mondesEtat = l; softRender(); }, err));
   chargerBestiaire();
   S.unsubs.push(store.watchDocument('combat', 'actuel', (d) => { S.combat = d; softRender(); }, err));
+  S.unsubs.push(ecouterDeplacements());
 }
 // Les fiches ont changé : la projection du combat pour les joueurs suit (PV des Gardiens)
 export function surFiches() { if (S.combat?.actif) publierCombat(); }

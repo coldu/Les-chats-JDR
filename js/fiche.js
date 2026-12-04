@@ -32,7 +32,7 @@ export function modaleForme() {
 }
 
 export const LIBELLES_AJ = {
-  ca: "Classe d'armure", init: 'Initiative', vitesse: 'Vitesse (m)', perc: 'Perception passive', dd: 'DD du Ronron',
+  ca: "Classe d'armure", init: 'Initiative', vitesse: 'Vitesse (m)', vol: 'Vitesse de vol (m)', nage: 'Vitesse de nage (m)', escalade: "Vitesse d'escalade (m)", perc: 'Perception passive', dd: 'DD du Ronron',
   pvMax: 'PV maximum (total, avant partage chat/humain)', fh: 'Réserve de forme humaine (minutes)', ronron: 'Utilisations du Ronron',
 };
 
@@ -201,6 +201,7 @@ export function sheetBody(c) {
       ${tile('ca', 'CA', st.ca)}
       ${tile('init', 'Initiative', boutonJet(c, 'Initiative', st.init, canEdit, { avantage: st.initAv }), st.initAv ? '<sup class="gold" title="Avantage">A</sup>' : '')}
       ${tile('vitesse', 'Vitesse', `${st.vitesse}<small> m</small>`)}
+      ${[['vol', '🕊 Vol'], ['nage', '🏊 Nage'], ['escalade', '🧗 Escalade']].filter(([k]) => st[k] || mdMode()).map(([k, l]) => tile(k, l, `${st[k]}<small> m</small>`)).join('')}
       ${tile('perc', 'Perc. passive', st.perc)}
       ${tile('dd', 'DD Ronron', st.dd)}
       <div class="kpi"><div class="l">Maîtrise</div><div class="n">${fmtMod(st.bm)}</div></div>

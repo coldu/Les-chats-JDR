@@ -1,7 +1,7 @@
 // Battle map : génération cohérente (tout est accessible), déterminisme, placement des combattants.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { caseDeBord, distanceCases, enMetres, zoneDeplacement, DISPOSITIONS, genererCarte, placer, tailleSuggeree, THEMES } from '../js/carte.js';
+import { caseDeBord, cheminValide, coutNiveau, vitessesDuTexte, coutChemin, distanceCases, enMetres, prolongerChemin, resteMetres, zoneDeplacement, zoneRestante, DISPOSITIONS, genererCarte, placer, retoucherCarte, tailleSuggeree, THEMES } from '../js/carte.js';
 
 // Toutes les cases libres sont reliées entre elles (pas d'îlot inaccessible)
 function connexe(carte) {
@@ -106,5 +106,108 @@ test('cohérence du dessin : murs, portes, sentiers, fourrés', () => {
         }
       }
     }
+  }
+});
+
+test('terrain difficile : généré sur des cases praticables, coût double, retouchable par le MD', () => {
+  let total = 0;
+  for (const theme of Object.keys(THEMES)) for (let g = 1; g <= 4; g++) {
+    const c = genererCarte({ theme, w: 30, h: 22, graine: g, n: 6 });
+    for (const k of c.cases.flat()) if (k.difficile) { total++; assert.ok(!k.bloque && !k.eau, theme); }
+  }
+  assert.ok(total > 0, 'au moins une plaque de terrain difficile');
+  const vide = { w: 9, h: 9, cases: Array.from({ length: 9 }, () => Array.from({ length: 9 }, () => ({ bloque: false, eau: false, couches: [] }))) };
+  const r = retoucherCarte(vide, ['5,4']);
+  assert.equal(zoneDeplacement(r, { x: 4, y: 4 }, 9).get('5,4'), 2);
+  assert.equal(zoneDeplacement(vide, { x: 4, y: 4 }, 9).get('5,4'), 1, 'la carte d\'origine n\'est pas modifiée');
+  assert.equal(retoucherCarte(r, ['5,4']).cases[4][5].difficile, false);
+});
+
+test('parcours d\'un tour : fil d\'Ariane, reste du déplacement, retour en arrière', () => {
+  const vide = { w: 12, h: 12, cases: Array.from({ length: 12 }, () => Array.from({ length: 12 }, () => ({ bloque: false, eau: false, couches: [] }))) };
+  vide.cases[5][3].difficile = true;
+  const depart = [{ x: 1, y: 5 }];
+  // 3 cases vers la droite, dont une difficile : 4 cases dépensées sur 6
+  const c1 = prolongerChemin(vide, depart, { x: 4, y: 5 }, 9);
+  assert.ok(c1 && cheminValide(vide, c1, 9));
+  assert.ok(coutChemin(vide, c1) <= 4);
+  // Le plus court chemin évite la case difficile s'il le peut (diagonales gratuites) : 3 cases
+  assert.equal(coutChemin(vide, c1), 3);
+  assert.equal(resteMetres(vide, c1, 9), 4.5);
+  // La suite part de la position actuelle avec le reste : 3 cases de plus, pas 4
+  assert.ok(prolongerChemin(vide, c1, { x: 7, y: 5 }, 9));
+  assert.equal(prolongerChemin(vide, c1, { x: 8, y: 5 }, 9), null);
+  // Retour en arrière : le fil est coupé, le mouvement rendu
+  const loin = prolongerChemin(vide, c1, { x: 7, y: 5 }, 9);
+  assert.equal(resteMetres(vide, loin, 9), 0);
+  const c2 = prolongerChemin(vide, loin, c1[1], 9);
+  assert.deepEqual(c2, c1.slice(0, 2));
+  assert.equal(resteMetres(vide, c2, 9), 7.5);
+  // La zone restante contient les cases du fil (pour revenir) et pas plus loin que le reste
+  const z = zoneRestante(vide, c1, 9);
+  assert.ok(z.has('1,5') && z.has('7,5') && !z.has('8,5'));
+  // Un parcours qui saute une case ou dépasse la vitesse est refusé
+  assert.ok(!cheminValide(vide, [{ x: 1, y: 5 }, { x: 3, y: 5 }], 9));
+  assert.ok(!cheminValide(vide, Array.from({ length: 8 }, (_, i) => ({ x: 1 + i, y: 6 })), 9));
+  assert.ok(!cheminValide(vide, [{ x: 1, y: 5 }, { x: 2, y: 5 }], 9, [{ x: 2, y: 5 }]), 'arrivée sur une case occupée');
+});
+
+test('déplacement : ennemis infranchissables, trajets droits, vol, nage, escalade, terrain ignoré', () => {
+  const vide = () => ({ w: 12, h: 12, cases: Array.from({ length: 12 }, () => Array.from({ length: 12 }, () => ({ bloque: false, eau: false, couches: [] }))) });
+  const c = vide();
+  // Un mur d'ennemis : on le contourne (allié : on le traverse sans s'y arrêter)
+  const ennemis = [{ x: 5, y: 4 }, { x: 5, y: 5 }, { x: 5, y: 6 }];
+  const z = zoneDeplacement(c, { x: 3, y: 5 }, 4.5, ennemis, { bloquants: ennemis });
+  assert.ok(!z.has('6,5'), 'pas à travers les ennemis');
+  assert.ok(zoneDeplacement(c, { x: 3, y: 5 }, 4.5, ennemis).has('6,5'), 'à travers des alliés');
+  // Trajet en ligne droite puis diagonale, sans zigzag : 3 cases vers le haut puis 2 en diagonale
+  const t = prolongerChemin(c, [{ x: 2, y: 9 }], { x: 4, y: 4 }, 9);
+  const longueur = t.slice(1).reduce((s, p, i) => s + Math.hypot(p.x - t[i].x, p.y - t[i].y), 0);
+  assert.ok(Math.abs(longueur - (3 + 2 * Math.SQRT2)) < 1e-9, `trajet sans détour (${longueur})`);
+  // Eau : double à pied, simple à la nage ou en vol ; terrain difficile ignoré
+  c.cases[5][4].eau = true; c.cases[5][6].difficile = true;
+  assert.equal(zoneDeplacement(c, { x: 5, y: 5 }, 9).get('4,5'), 2);
+  assert.equal(zoneDeplacement(c, { x: 5, y: 5 }, 9, [], { mode: 'nage' }).get('4,5'), 1);
+  assert.equal(zoneDeplacement(c, { x: 5, y: 5 }, 9, [], { ignore: true }).get('6,5'), 1);
+  // Un meuble se franchit en volant ou en escaladant, pas à pied, et on ne s'arrête pas dessus
+  const m = vide();
+  for (let y = 0; y < 12; y++) { m.cases[y][6].bloque = true; m.cases[y][6].massif = false; }
+  assert.equal(prolongerChemin(m, [{ x: 5, y: 5 }], { x: 7, y: 5 }, 9), null);
+  const vol = prolongerChemin(m, [{ x: 5, y: 5 }], { x: 7, y: 5 }, { marche: 9, vol: 9 }, [], { mode: 'vol' });
+  assert.ok(vol && vol.at(-1).m === 'vol');
+  assert.ok(cheminValide(m, vol, { marche: 9, vol: 9 }));
+  assert.ok(!cheminValide(m, vol, { marche: 9 }), 'pas de vitesse de vol : refusé');
+  assert.equal(prolongerChemin(m, [{ x: 5, y: 5 }], { x: 6, y: 5 }, { marche: 9, vol: 9 }, [], { mode: 'vol' }), null);
+  // Bonus du MD : 1,5 m de plus
+  assert.equal(resteMetres(c, [{ x: 1, y: 1 }], 9, { bonus: 1.5 }), 10.5);
+  assert.deepEqual(vitessesDuTexte('12 m, vol 24 m'), { marche: 12, vol: 24, nage: 0, escalade: 0, creusement: 0 });
+  assert.equal(vitessesDuTexte('0 m, vol 12 m (stationnaire)').marche, 0);
+  assert.equal(vitessesDuTexte('4,5 m, vol 18 m').marche, 4.5);
+  assert.equal(vitessesDuTexte('9 m, fouissage 3 m').creusement, 3);
+  assert.equal(vitessesDuTexte('').marche, 9);
+});
+
+test('relief : escalader coûte, escaliers et vol non ; génération et retouches cohérentes', () => {
+  const c = { w: 10, h: 10, cases: Array.from({ length: 10 }, () => Array.from({ length: 10 }, () => ({ bloque: false, eau: false, couches: [] }))) };
+  for (let y = 0; y < 10; y++) for (let x = 5; x < 10; x++) c.cases[y][x].h = 1; // estrade de 3 m à droite
+  // Sans escalier : 1 case + 4 cases d'escalade (2 avec une vitesse d'escalade), rien en volant
+  assert.equal(zoneDeplacement(c, { x: 4, y: 5 }, 9).get('5,5'), 5);
+  assert.equal(zoneDeplacement(c, { x: 4, y: 5 }, 9, [], { mode: 'escalade' }).get('5,5'), 3);
+  assert.equal(zoneDeplacement(c, { x: 4, y: 5 }, 9, [], { mode: 'vol' }).get('5,5'), 1);
+  // Avec un escalier, on monte normalement ; le chemin passe par l'escalier s'il est moins cher
+  const r = retoucherCarte(c, [], {}, ['5,2']);
+  assert.equal(zoneDeplacement(r, { x: 4, y: 2 }, 9).get('5,2'), 1);
+  const ch = prolongerChemin(r, [{ x: 4, y: 3 }], { x: 6, y: 3 }, 9);
+  assert.ok(ch.some((p) => p.x === 5 && p.y === 2), 'passe par l\'escalier');
+  assert.ok(cheminValide(r, ch, 9));
+  assert.equal(coutNiveau({ h: 0 }, { h: 2, rampe: true }), 8, 'un escalier ne franchit qu\'un niveau');
+  // Retouche : niveau imposé
+  assert.equal(retoucherCarte(c, [], { '1,1': 2 }).cases[1][1].h, 2);
+  // Génération : chaque zone en relief a au moins un accès (escalier ou pente), jamais de relief sur une porte
+  for (const theme of Object.keys(THEMES)) for (let g = 1; g <= 3; g++) {
+    const m = genererCarte({ theme, w: 30, h: 22, graine: g, n: 6 });
+    const f = m.cases.flat();
+    if (f.some((k) => k.h)) assert.ok(f.some((k) => k.rampe), `${theme} ${g} : des accès`);
+    for (const k of f) if (k.porte !== undefined) assert.ok(!k.h, `${theme} : porte au sol`);
   }
 });
