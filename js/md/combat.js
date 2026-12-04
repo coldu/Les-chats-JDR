@@ -198,7 +198,7 @@ function panelPreparation() {
       <button class="btn sm ghost" data-act="combatToutVis" data-v="masque">🙈 Tout masquer</button></span>` : ''}</div>
     <div class="stack">${monstres.map((k) => `<div class="card combattant monstre camp-${campJeton(k)}">
       <div class="row nowrap gap-6">
-        <img loading="lazy" decoding="async" class="mini-img" src="${esc(imgCombat(k) || 'assets/inconnu.svg')}" alt="">
+        <img class="mini-img" src="${esc(imgCombat(k) || 'assets/inconnu.svg')}" alt="">
         <span class="grow"><b>${esc(k.nom)}</b>${badgeCamp(k)}${k.vis?.cache ? ' <span class="badge warn">👻 invisible</span>' : ''}<br><span class="muted small">FP ${esc(k.fp || '?')} · PV ${k.pvMax} · CA ${k.ca}</span></span>
       </div>
       ${visibilite(k)}
@@ -229,7 +229,7 @@ export function carteCombattant(cb, k, i) {
   return `<div class="card combattant ${i === cb.tour ? 'actif' : ''} ${pv <= 0 ? 'ko' : ''} ${k.type} camp-${campJeton(k)}">
     <div class="row nowrap gap-6">
       <input type="number" class="init-in" inputmode="numeric" value="${k.init}" data-act-change="combatInit" data-k="${k.k}" aria-label="Initiative" title="Initiative ${k.jet ? `(d20 ${k.jet}${k.jet2 ? ` / ${k.jet2}` : ''} ${fmtMod(k.initBonus)})` : ''}">
-      <img loading="lazy" decoding="async" class="mini-img" src="${k.type === 'chat' ? imgRace(race(c?.race)) : (imgCombat(k) || 'assets/inconnu.svg')}" alt="">
+      <img class="mini-img" src="${k.type === 'chat' ? imgRace(race(c?.race)) : (imgCombat(k) || 'assets/inconnu.svg')}" alt="">
       <span class="grow">${k.type === 'monstre' ? `<button class="mini-fiche" data-act="ficheMonstre" data-k="${k.k}" title="Fiche du monstre">📖</button> ` : ''}<b>${esc(k.nom)}</b>${badgeCamp(k)}${k.vis?.cache ? ' <span class="badge warn" title="Invisible pour les joueurs">👻</span>' : ''}${k.vol ? ` <span class="badge" title="En vol">🕊 ${(k.alt || 1) * METRES_PAR_NIVEAU} m</span>` : ''}${temp ? ` <span class="gold small">+${temp} temp</span>` : ''}<br>
         <span class="muted small">CA ${c ? st.ca : k.ca}${k.type === 'monstre' && k.atk != null ? ` · att. ${fmtMod(k.atk)}${k.dd != null ? ` · DD ${k.dd}` : ''} · ×${String(k.mult).replace('.', ',')}` : ''}${c ? ` · Perc. ${st.perc}${c.ressources?.forme === 'humain' ? ' · 🧍' : ' · 🐈'}` : ''}</span></span>
     </div>
@@ -273,7 +273,7 @@ export function visibilite(k) {
     ${seg('nom', [['vrai', 'Nom'], ['masque', '???'], ['faux', 'Faux nom']])}
     ${v.nom === 'faux' ? `<input type="text" class="faux-in" value="${esc(v.faux)}" placeholder="ex. Silhouette trempée" data-act-change="combatFaux" data-k="${k.k}">` : ''}
     ${seg('img', [['vraie', 'Icône', imgCombat(k) ? '' : 'disabled title="Pas d\'image"'], ['masque', '?']])}
-    <span class="vis-apercu"><img loading="lazy" decoding="async" src="${v.img !== 'masque' && imgCombat(k) ? imgCombat(k) : 'assets/inconnu.svg'}" alt=""> ${esc(nomPublic(k))}</span>`}
+    <span class="vis-apercu"><img src="${v.img !== 'masque' && imgCombat(k) ? imgCombat(k) : 'assets/inconnu.svg'}" alt=""> ${esc(nomPublic(k))}</span>`}
   </div>`;
 }
 

@@ -37,6 +37,9 @@
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+/* Pas d'ancrage du défilement : chaque rendu remplace toute la page, et la battle map ne prend sa taille
+   qu'une fois dessinée ; l'ancrage du navigateur faisait alors sauter la page vers le bas. app.js garde le défilement. */
+html { overflow-anchor: none; }
 html, body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--font); font-size: 16px; line-height: 1.5; }
 body {
   min-height: 100dvh;

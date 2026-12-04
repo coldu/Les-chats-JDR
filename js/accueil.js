@@ -98,7 +98,7 @@ export function viewCombatJoueur() {
       return `<div class="card combattant ${k.type} camp-${campJeton(k)} ${i === cb.tour ? 'actif' : ''} ${moi ? 'moi' : ''} ${k.type === 'monstre' && k.etat === 'Hors de combat' ? 'ko' : ''}">
         <div class="row nowrap gap-7">
           <span class="cbt-init" title="Ordre de passage">${i + 1}</span>
-          <img loading="lazy" decoding="async" class="cbt-portrait" src="${esc(vignette(k.img) || 'assets/inconnu.svg')}" alt="">
+          <img class="cbt-portrait" src="${esc(vignette(k.img) || 'assets/inconnu.svg')}" alt="">
           <span class="grow"><b>${esc(k.nom)}</b>${moi ? ' <span class="badge chat">toi</span>' : ''}${badgeCamp(k)}${k.vol ? ` <span class="badge" title="En vol">🕊 ${(k.alt || 1) * 3} m</span>` : ''}<br>
             <span class="muted small">${k.type === 'chat' ? `PV ${k.pv}/${k.max}${k.temp ? ` <span class="gold">+${k.temp} temp.</span>` : ''}${k.humain ? ' · 🧍' : ' · 🐈'}` : esc(k.etat)}</span></span>
           ${moi ? `<a class="btn sm" href="#/chat/${k.catId}">Ma fiche</a>` : ''}

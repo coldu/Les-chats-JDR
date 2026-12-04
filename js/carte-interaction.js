@@ -270,11 +270,27 @@ function zoomer(cv, facteur, cx, cy) {
   const k = st.zoom / avant;
   zone.scrollLeft = px * k - ((cx ?? b.left + b.width / 2) - b.left); zone.scrollTop = py * k - ((cy ?? b.top + b.height / 2) - b.top);
 }
+// Molette seule au-dessus de la carte : la page défile (la zone de la carte, en overscroll « contain »
+// pour le tactile, garderait sinon la molette pour elle). Glissement horizontal (pavé tactile) : la carte.
+// En plein écran, la molette fait défiler la carte elle-même.
+const defilant = (el) => {
+  for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+    if (/(auto|scroll)/.test(getComputedStyle(p).overflowY) && p.scrollHeight > p.clientHeight) return p;
+  }
+  return document.scrollingElement || document.documentElement;
+};
 document.addEventListener('wheel', (e) => {
-  const cv = e.target.closest?.('canvas[data-carte]');
-  if (!cv || !(e.ctrlKey || e.metaKey)) return;
+  const zone = e.target.closest?.('.carte-zone'); if (!zone) return;
+  if (e.ctrlKey || e.metaKey) {
+    const cv = zone.querySelector('canvas[data-carte]'); if (!cv) return;
+    e.preventDefault();
+    zoomer(cv, e.deltaY < 0 ? 1.15 : 1 / 1.15, e.clientX, e.clientY);
+    return;
+  }
+  if (document.fullscreenElement?.contains(zone) || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
   e.preventDefault();
-  zoomer(cv, e.deltaY < 0 ? 1.15 : 1 / 1.15, e.clientX, e.clientY);
+  const f = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? window.innerHeight : 1;
+  defilant(zone).scrollBy({ top: e.deltaY * f, behavior: 'instant' });
 }, { passive: false });
 
 Object.assign(actions, {

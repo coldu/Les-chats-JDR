@@ -67,6 +67,25 @@ function restaurer(p, memeVue) {
     if (s) { el.scrollTop = s[0]; el.scrollLeft = s[1]; }
   }
 }
+// Images : on remet en place les <img> déjà affichées (même adresse) au lieu des nouvelles, qui
+// resteraient vides le temps d'être décodées : sans cela, les icônes clignotaient à chaque clic.
+function imagesAvant() {
+  const m = new Map();
+  for (const im of $app.querySelectorAll('img[src]')) {
+    if (!im.complete || !im.naturalWidth) continue;
+    const k = im.getAttribute('src'); if (!m.has(k)) m.set(k, []); m.get(k).push(im);
+  }
+  return m;
+}
+function garderImages(anciennes) {
+  if (!anciennes.size) return;
+  for (const im of $app.querySelectorAll('img[src]')) {
+    const ancienne = anciennes.get(im.getAttribute('src'))?.shift(); if (!ancienne) continue;
+    for (const a of [...ancienne.attributes]) if (!im.hasAttribute(a.name)) ancienne.removeAttribute(a.name);
+    for (const a of im.attributes) if (ancienne.getAttribute(a.name) !== a.value) ancienne.setAttribute(a.name, a.value);
+    im.replaceWith(ancienne);
+  }
+}
 let pagePrecedente = ''; let vuePrecedente = '';
 
 // ───────────── Données de jeu (chargées après la connexion) ─────────────
@@ -102,11 +121,17 @@ function render() {
   const page = location.hash;
   const vue = [page, S.panelTab, S.sheetTab, S.step, S.gloTab].join('|');
   const photo = page === pagePrecedente ? photographier() : null;
+  // Défilement de la page : rétabli à la fin, car les canvas (battle map) n'ont leur taille qu'une fois
+  // dessinés ; entre-temps la page est plus courte (voir aussi overflow-anchor dans style.css).
+  const y = page === pagePrecedente ? window.scrollY : null;
   const etatA11y = avantRendu($app);
+  const anciennes = imagesAvant();
   $app.innerHTML = html + modales.map((f) => f()).join('');
+  garderImages(anciennes);
   restaurer(photo, vue === vuePrecedente);
   apresRendu($app, etatA11y, page === pagePrecedente);
   for (const f of apresRendus) f();
+  if (y != null && Math.abs(window.scrollY - y) > 1) window.scrollTo(0, y);
   pagePrecedente = page; vuePrecedente = vue;
 }
 definirRendu(render);
