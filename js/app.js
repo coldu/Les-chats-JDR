@@ -3,14 +3,14 @@
 import { store } from './store.js';
 import {
   S, $app, esc, route, shell, softRender, toast, ficheVerrouillee, monTour,
-  actions, changeActions, inputActions, modales, definirRendu,
+  actions, apresRendus, changeActions, inputActions, modales, definirRendu,
 } from './ui.js';
 import { viewSheet } from './fiche.js';
 import { ETAPES, viewWizard, viewNiveau, etapeValide, bindValue } from './creation.js';
 import { viewLogin, viewList, viewCompte, viewCombatJoueur } from './accueil.js';
 import { viewGlossaire } from './glossaire.js';
 import { annoncer, avantRendu, apresRendu, echap, surveiller } from './a11y.js';
-import { BASE, chargerDonnees, donneesChargees } from './data.js';
+import { chargerDonnees, donneesChargees } from './data.js';
 
 // ───────────── Panneau du MD, chargé à la demande ─────────────
 let MD = null; // module chargé
@@ -37,7 +37,7 @@ function vuePanneau(id) {
 // Sur la même page, on garde donc ce que le navigateur perdrait : les accordéons que l'utilisateur a
 // ouverts ou fermés lui-même, et le défilement des zones internes (tiroir MD, fenêtres, onglets).
 const cleElement = (el) => `${el.tagName}.${[...el.classList].sort().join('.')}`;
-const cleDetails = (d, vus) => { const t = d.querySelector(':scope > summary')?.textContent.trim() || ''; vus[t] = (vus[t] || 0) + 1; return `${t}|${vus[t]}`; };
+const cleDetails = (d, vus) => { const t = d.dataset.cle || d.querySelector(':scope > summary')?.textContent.trim() || ''; vus[t] = (vus[t] || 0) + 1; return `${t}|${vus[t]}`; };
 function photographier() {
   const details = {}; const vusD = {};
   for (const d of $app.querySelectorAll('details')) {
@@ -68,47 +68,15 @@ function restaurer(p, memeVue) {
 }
 let pagePrecedente = ''; let vuePrecedente = '';
 
-// ───────────── Contenu sous licence ─────────────
-// Données de jeu et images sont publiées sous un chemin secret (contenu/<clé>/, voir outils/contenu.py),
-// enregistré dans Firestore (config/contenu) et lisible seulement une fois connecté.
+// ───────────── Données de jeu (chargées après la connexion) ─────────────
 function vueContenu() {
-  const cadre = (sigil, titre, corps) => `<div class="login"><div class="sigil">${sigil}</div><h1>${titre}</h1>${corps}</div>`;
   if (S.contenu === 'erreur') {
-    return cadre('⚠', 'Contenu indisponible', `<p class="sous">Les données de jeu n'ont pas pu être chargées. Vérifie ta connexion.</p>
-      <button class="btn primary block" data-act="recharger">Réessayer</button>`);
+    return `<div class="login"><div class="sigil">⚠</div><h1>Contenu indisponible</h1><p class="sous">Les données de jeu n'ont pas pu être chargées. Vérifie ta connexion.</p>
+      <button class="btn primary block" data-act="recharger">Réessayer</button></div>`;
   }
-  if (S.contenu !== 'absent') return cadre('🐈‍⬛', '', '<p class="sous">Chargement…</p>');
-  if (!S.user.isMD) {
-    return cadre('🔒', 'Bientôt prêt', `<p class="sous">Le MD n'a pas encore ouvert l'accès aux données de jeu. Réessaie un peu plus tard.</p>
-      <button class="btn block" data-act="recharger">Réessayer</button> <button class="btn ghost block mt-6" data-act="logout">Se déconnecter</button>`);
-  }
-  return cadre('🔑', 'Clé du contenu', `<p class="sous">Les données de jeu et les images sont publiées sous un chemin secret, lisible seulement une fois connecté.
-    Colle ici la clé affichée par <code>firebase deploy</code> (étape <code>outils/contenu.py</code>), une seule fois.</p>
-    <div class="card"><label class="field"><span>Clé</span><input type="text" id="cleContenu" autocomplete="off" spellcheck="false" placeholder="32 caractères"></label>
-    <button class="btn primary block" data-act="cleContenu">Enregistrer</button></div>`);
+  return '<div class="login"><div class="sigil">🐈‍⬛</div><p class="sous">Chargement…</p></div>';
 }
-
-// Lit le chemin du contenu puis charge les données (une seule fois, sauf changement de clé)
-async function preparerContenu() {
-  const chemin = await store.cheminContenu();
-  if (chemin == null) return 'absent';
-  if (!donneesChargees() || BASE !== chemin) await chargerDonnees(chemin);
-  return 'pret';
-}
-
-Object.assign(actions, {
-  recharger() { location.reload(); },
-  async cleContenu() {
-    const cle = document.getElementById('cleContenu')?.value.trim().replace(/^contenu\//, '').replace(/\/$/, '');
-    if (!/^[0-9a-f]{32}$/i.test(cle || '')) return toast('La clé fait 32 caractères (chiffres et lettres a à f).');
-    const chemin = `contenu/${cle}/`;
-    const essai = await fetch(`${chemin}data/races.json`, { cache: 'no-store' }).catch(() => null);
-    if (!essai?.ok) return toast("Aucun contenu à cette adresse : vérifie la clé, ou relance « firebase deploy ».");
-    try { await store.definirCheminContenu(chemin); } catch (e) { console.error(e); return toast("Échec de l'enregistrement (règles Firestore déployées ?)"); }
-    toast('Clé enregistrée.');
-    location.reload();
-  },
-});
+actions.recharger = () => location.reload();
 
 // ───────────── Rendu principal ─────────────
 function render() {
@@ -137,6 +105,7 @@ function render() {
   $app.innerHTML = html + modales.map((f) => f()).join('');
   restaurer(photo, vue === vuePrecedente);
   apresRendu($app, etatA11y, page === pagePrecedente);
+  for (const f of apresRendus) f();
   pagePrecedente = page; vuePrecedente = vue;
 }
 definirRendu(render);
@@ -180,6 +149,8 @@ surveiller($app);
 document.addEventListener('keydown', (e) => {
   if (echap(e, $app)) return;
   if (e.key !== 'Enter') return;
+  if (e.target.dataset.renajout) document.querySelector(`[data-act="renMonstreAjout"][data-e="${e.target.dataset.renajout}"]`)?.click();
+  if (e.target.id === 'dosNouveau') document.querySelector('[data-act="dosNew"]')?.click();
   if (e.target.id === 'demoName') actions.demoLogin();
   if (e.target.id === 'loginEmail') actions.emailLogin();
   if (e.target.id === 'confirmEmail') actions.confirmEmail();
@@ -233,7 +204,7 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
     S.contenu = u ? 'chargement' : null;
     if (u) {
       render();
-      try { S.contenu = await preparerContenu(); }
+      try { if (!donneesChargees()) await chargerDonnees(); S.contenu = 'pret'; }
       catch (e) { console.error(e); S.contenu = 'erreur'; }
       if (moi !== jeton) return;
     }

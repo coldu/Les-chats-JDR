@@ -1,5 +1,5 @@
 // Lanceur de dés intégré à la fiche : un clic sur un bonus lance le jet, le résultat s'affiche
-// (avantage / désavantage ajoutent le second d20) et part dans le journal que le MD suit en direct.
+// (avantage / désavantage ajoutent le second d20). Seule l'initiative demandée par le MD lui est envoyée.
 import { store } from './store.js';
 import { fmtMod, statsDe } from './data.js';
 import { S, actions, esc, modales, render, toast, uid } from './ui.js';
@@ -30,8 +30,6 @@ function completer(J) {
   J.detail = `d20 [${J.d.join(', ')}]${mode} ${fmtMod(J.bonus)}`;
 }
 function enregistrer(J) {
-  const { id, ...data } = J;
-  store.setDocument('jets', id, data).catch((e) => { console.warn(e); toast("Jet non enregistré dans le journal du MD (connexion ?)"); });
   // Réponse à l'appel d'initiative du MD : le résultat remplit sa fenêtre
   if (J.initId) {
     store.setDocument('initiatives', J.catId, { v: J.total, combat: J.initId, ownerUid: J.ownerUid, t: Date.now() })

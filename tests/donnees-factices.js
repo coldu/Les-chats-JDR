@@ -13,4 +13,4 @@ globalThis.fetch = async (url) => {
 };
 
 export const D = await import('../js/data.js');
-await D.chargerDonnees('');
+await D.chargerDonnees();

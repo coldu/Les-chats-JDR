@@ -14,7 +14,7 @@ Appli web mobile-first (thème sombre bleu nuit) : les joueurs créent leur Gard
 - Retours de Bast : compteur de morts qui ne fait que monter, **tenu par le MD seul** (le joueur le voit sans pouvoir le changer).
 - Inventaire : objets ajustés (restent portés au changement de forme) et autres objets.
 - Carnet de mission : une note par one-shot (titre, date, texte).
-- **Jets de dés** : un clic sur un bonus de la fiche (initiative, tests, sauvegardes, compétences, attaque magique, attaque et dégâts des armes) lance le dé ; **Avantage / Désavantage** ajoutent le second d20 ; champ **jet libre** (`2d6+3`). Chaque jet part dans le journal du MD.
+- **Jets de dés** : un clic sur un bonus de la fiche (initiative, tests, sauvegardes, compétences, attaque magique, attaque et dégâts des armes) lance le dé ; **Avantage / Désavantage** ajoutent le second d20 ; champ **jet libre** (`2d6+3`).
 - **Initiative depuis le téléphone** : quand le MD ouvre l'initiative, un bandeau « Le MD demande l'initiative de … » apparaît ; le jet (bonus et avantage de la fiche) remplit la case du MD.
 - **C'est ton tour** : bandeau, vibration et annonce quand le tour arrive sur ton chat.
 - **↶ Annuler** les derniers changements de PV, forme, Ronron, points de magie, pouvoirs (10 par chat, champ par champ).
@@ -22,10 +22,12 @@ Appli web mobile-first (thème sombre bleu nuit) : les joueurs créent leur Gard
 - Accessibilité : boutons-symboles nommés pour les lecteurs d'écran, fenêtres fermées par Échap, focus conservé, messages annoncés.
 
 **MD** — lien direct : `https://<ton-projet>.web.app/md`
-- **Table** : tous les chats en direct (CA, Initiative, Perception passive, DD du Ronron, PV ±1/±5, forme humaine, Ronron, pouvoirs, morts), case « présent ce soir », PV du groupe, repos long. **Journal des derniers jets** des Gardiens (aussi dans l'onglet Combat).
-- **Combat** : visible par les joueurs (onglet ⚔ sur leur téléphone) ; pour chaque adversaire, le MD choisit ce qu'ils voient : vrai nom, « ??? » ou faux nom, vraie image ou tache d'encre « ? » ; ils ne voient que son état (indemne, blessé, en sang, hors de combat). 🎲 lance l'initiative de tous (Gardiens de la table + monstres de la rencontre, avantage du Chat de gouttière, don Alerte), ordre trié, round, « Tour suivant », PV de chacun (ceux des Gardiens sont ceux de leur fiche), états, ajout d'un combattant en cours de route, PX des vaincus à la fin.
+- **Table** : tous les chats en direct (CA, Initiative, Perception passive, DD du Ronron, PV ±1/±5, forme humaine, Ronron, pouvoirs, morts), case « présent ce soir », PV du groupe, repos long.
+- **Combat** (préparation et suivi dans un seul panneau) : range tes préparations en **sur-groupes** (one-shot, lieu…), liste avec recherche ; chacun contient des **groupes** en accordéons, avec autant de monstres que tu veux (nombre, FP, butin, compteurs). Importer un one-shot crée son sur-groupe, et pendant un combat fais entrer un autre groupe en **renforts**. Les joueurs suivent sur l'onglet ⚔ : pour chaque adversaire tu choisis ce qu'ils voient (vrai nom, « ??? » ou faux nom, image ou tache d'encre) ; ils ne voient que son état. 🎲 lance l'initiative de tous, round, « Tour suivant », PV, états, PX des vaincus à la fin.
+- **Battle map** préparée **dans chaque groupe de monstres** (accordéon 🗺) : thème (donjon, grotte, forêt, ville), disposition (face à face, tortue, joueurs encerclés ou encerclants, embuscade, mêlée), taille suggérée selon le nombre de combattants ou choisie, aperçu et « 🎲 Autre carte » ; c'est cette carte qui sert au lancement du combat. Échelle : **1 case = 1,5 m**, déplacement moyen 9 m = 6 cases ; cartes d'au moins 24×18 cases (36×27 m). Chaque thème a son algorithme (salles et couloirs, caverne par automate cellulaire, clairière et sentier, pâtés de maisons autour d'une place) ; toute la carte reste accessible. Rappel d'échelle sur la carte, **📏 règle de mesure**, et **double-clic sur un jeton** : sa zone de déplacement (cercle de portée et cases réellement atteignables, murs, coins et eau compris ; vitesse de la fiche du chat ou du monstre). Le MD déplace les jetons au clic, régénère la carte ou change de thème en plein combat ; les joueurs voient la même carte et peuvent mesurer et afficher la zone de leurs chats.
+- **Compteurs** (rituel, horloge…) : rattachables à n'importe quel monstre d'un groupe ou combattant ; ils avancent au début de son tour (chance en %, 100 = chaque tour, 0 = à la main), avec un effet affiché quand ils sont pleins et une option « visible des joueurs ».
+- **Capacités limitées** : attaques à recharge (d6 relancé au début du tour du monstre, ou nombre de tours), utilisations par jour, **résistances** et **actions légendaires** (réserve rendue au début de son tour, rappel entre les tours). Elles sont **lues dans les fiches du bestiaire** et modifiables par groupe ou en combat.
 - **Séances** : un one-shot joué ou prévu (Monde, date, participants, rencontres) avec une **note de mission** que les Gardiens participants lisent sur leur fiche ; suivi de participation par chat. « Table de ce soir » coche les participants comme présents.
-- **Rencontres** : groupes de monstres types, FP de chaque monstre, **FP équivalent** de la rencontre comparé au **FP du groupe**, « ⚖ Ajuster au groupe » et « ⚔ Lancer le combat ».
 - **Bestiaire** : les fiches du vault, avec un **lisseur de FP** qui donne PV, CA, attaque, DD et multiplicateur de dégâts à chaque FP (tables de « Mise à l'échelle des monstres »).
 - **Fiches** : colonnes À valider / À corriger / Validés / Brouillons, validation en un clic.
 - **Carnets** : toutes les notes de mission regroupées par one-shot, avec recherche.
@@ -62,8 +64,7 @@ Sur Firebase Hosting, **la configuration est détectée toute seule** (l'appli l
    cd "Les chats - web"
    firebase deploy
    ```
-4. **Première fois seulement** : `firebase deploy` affiche une **clé du contenu** (32 caractères ; elle est aussi dans `outils/.cle-contenu`). Ouvre le site, connecte-toi en MD : l'appli te demande cette clé, colle-la. Les joueurs voient « Bientôt prêt » tant que ce n'est pas fait.
-5. Ouvre `https://<ton-projet>.web.app/md`, connecte-toi avec l'adresse MD : le panneau s'affiche.
+4. Ouvre `https://<ton-projet>.web.app/md`, connecte-toi avec l'adresse MD : le panneau s'affiche.
    Envoie `https://<ton-projet>.web.app` à tes joueurs.
 
 
@@ -77,7 +78,7 @@ Pourquoi JSON plutôt que CSV : les données sont imbriquées (une race a des tr
 
 Le vault Obsidian est la bible de la campagne ; l'appli doit toujours le refléter.
 
-- **Automatique** : `firebase deploy` lance d'abord `outils/sync-vault.py` puis `outils/contenu.py` (étapes `predeploy` de `firebase.json`) : le premier régénère tout `data/` et les images, le second les copie sous le chemin secret (`assets/races/`, `assets/monstres/`). Le vault est cherché à côté du dossier de l'appli (`../Obsidian Vault`). À la main : `python3 outils/sync-vault.py ["/chemin/du/vault"]`.
+- **Automatique** : `firebase deploy` lance d'abord `outils/sync-vault.py` puis `outils/vignettes.py` (étapes `predeploy` de `firebase.json`) : le premier régénère tout `data/` et les images (`assets/races/`, `assets/monstres/`), le second les vignettes des monstres. Le vault est cherché à côté du dossier de l'appli (`../Obsidian Vault`). À la main : `python3 outils/sync-vault.py ["/chemin/du/vault"]`.
 - **Ne modifie pas** ces fichiers à la main : corrige la note du vault puis resynchronise.
 - Les règles calculées par l'appli (PV des deux formes, Réflexes félins, Bond de chat, Ronron…) sont codées dans `js/data.js` : toute modification de ces règles dans le vault doit y être reportée.
 
@@ -89,14 +90,9 @@ Le code peut être publié ; **le contenu de jeu, non** (Manuel des joueurs, Dra
 - `js/config.js` (tes adresses e-mail de MD) : une copie de `js/config.exemple.js` ;
 - `firestore.rules`, produit par `outils/regles.py`.
 
-Restent publiables : le code, le style, les icônes de l'appli et les polices (`assets/polices/`, licence SIL OFL jointe).
+Restent publiables : le code, le style, les icônes de l'appli et les polices (`assets/polices/`, licence SIL OFL jointe), ainsi que les tuiles de battle map (`assets/tuiles/`, Kenney *Scribble Dungeons*, CC0 : licence jointe, crédit facultatif).
 
-Sur le **site**, ce contenu n'est lisible que par les personnes connectées :
-
-- `data/` et les images ne sont **plus publiés à leur adresse habituelle**. Avant chaque déploiement, `outils/contenu.py` les copie sous `contenu/<clé>/`, où `<clé>` est un identifiant aléatoire de 128 bits (impossible à deviner), avec des vignettes de 144 px pour les monstres.
-- La clé n'est écrite que dans Firestore (`config/contenu`), lisible **seulement une fois connecté** (règles), et dans `outils/.cle-contenu` (non versionné, non publié).
-- Firebase Hosting ne sait pas réserver un fichier aux personnes connectées (Firebase Storage le pourrait, mais demande l'offre payante Blaze) : une personne connectée qui recopie une adresse pourrait la partager, comme elle pourrait partager une capture d'écran.
-- Si la clé a fuité : `python3 outils/contenu.py --nouvelle-cle`, puis `firebase deploy`, puis colle la nouvelle clé (Panneau MD : l'appli la redemande). Les anciennes copies sont supprimées.
+⚠ Le **site** publié sur Firebase, lui, contient ces données : elles ne sont liées nulle part, mais quiconque connaît l'adresse (`…/data/sorts.json`, une image…) peut les lire, même sans compte. Ne partage le lien qu'avec ta table.
 
 ## FP du groupe
 
@@ -111,10 +107,9 @@ Sur le **site**, ce contenu n'est lisible que par les personnes connectées :
 - Le MD (adresse dans les règles) voit et modifie tout.
 - Les notes privées du MD sont dans une collection à part (`notesMD`), lisible par le MD seul.
 - Séances : lisibles par les joueurs qui y participent. Rencontres et combat complet : MD seul. Combat public (noms masqués, états) : tous les joueurs connectés.
-- Jets de dés (`jets`) et initiatives (`initiatives`) : un joueur n'écrit que pour ses propres chats (vérifié sur la fiche) ; le MD lit tout et vide le journal.
+- Initiatives (`initiatives`) : un joueur n'écrit que pour ses propres chats (vérifié sur la fiche) ; le MD lit tout.
 - Forme des données écrites par les joueurs : textes et listes de taille bornée, types vérifiés (seuls les champs modifiés, pour ne jamais bloquer une ancienne fiche).
-- `config/contenu` (chemin secret du contenu) : lisible une fois connecté, modifiable par le MD seul.
-- **Déconnexion** : la copie locale des fiches (cache hors ligne de Firestore) et le contenu gardé par le service worker sont effacés de l'appareil.
+- **Déconnexion** : la copie locale des fiches (cache hors ligne de Firestore) est effacée de l'appareil.
 
 ## Structure
 
@@ -136,20 +131,25 @@ js/fiche-competences.js onglet Compétences
 js/fiche-inventaire.js inventaire, bourse, carnet
 js/jets.js            lanceur de dés et appel d'initiative (côté joueur)
 js/a11y.js            accessibilité (noms des boutons, fenêtres, focus, annonces)
+js/carte.js           battle map : génération par thème et placement (fonctions pures, testées)
+js/carte-rendu.js     battle map : dessin sur canvas, teinte par thème, échelle, zone, règle
+js/carte-interaction.js battle map : mesure, double-clic, déplacement (commun MD et joueurs)
+js/capacites.js       recharges et capacités légendaires (fonctions pures, testées)
 js/outils.js          fonctions pures : écritures champ par champ, dés (testées)
 js/glossaire.js       glossaire
 js/md/                panneau du MD, chargé seulement pour le MD :
   panneau.js            onglets Table, Fiches, Carnets, Outils
   preparation.js        séances, Mondes, rencontres, bestiaire, butin
   combat.js             suivi de combat et projection pour les joueurs
+  carte-ui.js           battle map (réglages, carte du combat, déplacement des jetons)
+  capacites-ui.js       capacités des monstres (préparation et combat)
   groupe.js             groupe de la soirée
-  journal.js            journal des jets
   sauvegarde.js         sauvegarde complète et restauration
 tests/                tests des calculs (node --test), données FACTICES dans tests/donnees/
 data/                 données de jeu en JSON — non versionné (sous licence)
 outils/sync-vault.py  synchronisation vault → appli (data/ et images)
 outils/regles.py      firestore.rules.modele + adresses MD → firestore.rules
-outils/contenu.py     copie data/ et images sous contenu/<clé>/ (+ vignettes) — contenu/ non versionné
+outils/vignettes.py   vignettes des monstres (assets/monstres/vignettes/)
 sw.js                 service worker : ouverture hors ligne
 assets/               icônes et polices ; races/ et monstres/ non versionnés
 firestore.rules.modele règles de sécurité (modèle versionné)

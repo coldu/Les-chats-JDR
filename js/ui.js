@@ -2,13 +2,14 @@
 import { store, op } from './store.js';
 import { appliquerPatch, cheminsModifies, estObjet, lireChemin } from './outils.js';
 import { annoncer } from './a11y.js';
-import { BASE, bm, classe, CLASSES, origine, pvChat, sortDuParchemin, SORTS, STATUTS, urlContenu } from './data.js';
+import { bm, classe, CLASSES, origine, pvChat, sortDuParchemin, SORTS, STATUTS, vignette } from './data.js';
 
 // ───────────── Registres : chaque module y ajoute ses actions ─────────────
 export const actions = {};        // clic sur [data-act="…"]
 export const changeActions = {};  // changement de [data-act-change="…"]
 export const inputActions = {};   // saisie : clé = id du champ ou data-act-input
-export const modales = [];        // fenêtres affichées par-dessus la page (fonctions → HTML)
+export const modales = [];
+export const apresRendus = []; // dessins à faire une fois le HTML en place (canvas de la battle map…)        // fenêtres affichées par-dessus la page (fonctions → HTML)
 let rendu = () => {};
 export const definirRendu = (f) => { rendu = f; };
 export function render() { rendu(); }
@@ -35,7 +36,7 @@ export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&a
 
 export const clone = (o) => JSON.parse(JSON.stringify(o));
 
-export const imgRace = (r) => (!r ? '' : urlContenu(r.img?.startsWith('assets/') ? r.img : `assets/races/${r.img}.webp`));
+export const imgRace = (r) => (!r ? '' : r.img?.startsWith('assets/') ? r.img : `assets/races/${r.img}.webp`);
 
 export const stars = (n) => `<span class="stars">${'★'.repeat(n)}<span class="off">${'★'.repeat(3 - n)}</span></span>`;
 
@@ -173,7 +174,7 @@ export const nomCl = (id) => CLASSES.find((x) => x.id === id)?.nom || id;
 // Descriptions du Grimoire : chargées à la demande (fichier volumineux)
 export async function chargerDescSorts() {
   if (S.descSorts || S.descLoading) return; S.descLoading = true;
-  try { const r = await fetch(`${BASE}data/sorts-desc.json`, { cache: 'no-cache' }); S.descSorts = (await r.json()).desc || {}; }
+  try { const r = await fetch('data/sorts-desc.json', { cache: 'no-cache' }); S.descSorts = (await r.json()).desc || {}; }
   catch (e) { console.warn('Descriptions indisponibles', e); S.descSorts = {}; }
   softRender();
 }
@@ -218,7 +219,7 @@ export async function saveJournal(id, fn) {
   try { await store.updateCat(id, { journal: j }); } catch (e) { console.error(e); toast("Échec de l'enregistrement"); }
 }
 
-export const imgMonstre = (m) => urlContenu(m?.img, true) || 'assets/inconnu.svg';
+export const imgMonstre = (m) => vignette(m?.img) || 'assets/inconnu.svg';
 
 export const monstre = (mid) => S.bestiaire.find((m) => m.id === mid);
 

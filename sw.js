@@ -2,7 +2,7 @@
 // - Code, pages, styles : réseau d'abord (les mises à jour arrivent tout de suite), cache en secours.
 // - SDK Firebase (adresses versionnées sur gstatic) : cache d'abord.
 // - Contenu de jeu (données et images, sous licence) : cache d'abord, rafraîchi en arrière-plan ;
-//   rangé à part (« gardiens-contenu ») pour être effacé à la déconnexion.
+//   rangé à part (« gardiens-contenu »).
 // Firestore et l'authentification (googleapis, /__/auth) ne passent jamais par ici.
 const CODE = 'gardiens-code-v1';
 const CONTENU = 'gardiens-contenu';
@@ -16,7 +16,7 @@ self.addEventListener('activate', (e) => {
   })());
 });
 
-const estContenu = (u) => /^\/(contenu|data)\//.test(u.pathname) || /^\/assets\/(races|monstres)\//.test(u.pathname);
+const estContenu = (u) => /^\/data\//.test(u.pathname) || /^\/assets\/(races|monstres)\//.test(u.pathname);
 
 async function reseauDabord(req, cache) {
   const c = await caches.open(cache);

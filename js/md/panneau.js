@@ -8,24 +8,22 @@ import {
 } from '../ui.js';
 import { sheetBody } from '../fiche.js';
 import { ecrirePresents, lirePresents } from './groupe.js';
-import { chargerBestiaire, panelBestiaire, panelButin, panelMondes, panelRencontres, panelSeances } from './preparation.js';
+import { chargerBestiaire, panelBestiaire, panelButin, panelMondes, panelSeances } from './preparation.js';
 import { panelCombat, publierCombat } from './combat.js';
-import { journalJets } from './journal.js';
 import { carteSauvegarde } from './sauvegarde.js';
 
 export function viewPanel(id) {
-  const tab = S.panelTab || 'table';
+  const tab = S.panelTab === 'rencontres' ? 'combat' : S.panelTab || 'table';
   const sel = id ? S.cats.find((c) => c.id === id) : null;
   const aValider = S.cats.filter((c) => c.statut === 'soumis').length;
-  const tabs = [['table', '🎲 Table'], ['combat', `⚔ Combat${S.combat?.actif ? ' <span class="pastille">●</span>' : ''}`], ['seances', '📅 Séances'], ['mondes', '🌍 Mondes'], ['rencontres', '🐾 Rencontres'], ['bestiaire', '📕 Bestiaire'], ['butin', '💰 Butin'],
+  const tabs = [['table', '🎲 Table'], ['combat', `⚔ Combat${S.combat?.actif ? ' <span class="pastille">●</span>' : ''}`], ['seances', '📅 Séances'], ['mondes', '🌍 Mondes'], ['bestiaire', '📕 Bestiaire'], ['butin', '💰 Butin'],
     ['fiches', `📜 Fiches${aValider ? ` <span class="pastille">${aValider}</span>` : ''}`], ['carnets', '📓 Carnets'], ['outils', '⚙ Outils']];
-  const contenu = !S.loaded ? '<p class="empty">Chargement…</p>' : { table: panelTable, combat: panelCombat, seances: panelSeances, rencontres: panelRencontres, mondes: panelMondes, bestiaire: panelBestiaire, butin: panelButin, fiches: panelFiches, carnets: panelCarnets, outils: panelOutils }[tab]();
+  const contenu = !S.loaded ? '<p class="empty">Chargement…</p>' : { table: panelTable, combat: panelCombat, seances: panelSeances, mondes: panelMondes, bestiaire: panelBestiaire, butin: panelButin, fiches: panelFiches, carnets: panelCarnets, outils: panelOutils }[tab]();
   const body = `
     <div class="panel ${sel ? 'with-drawer' : ''}">
       <section class="panel-main">
         <div class="tabs">${tabs.map(([k, l]) => `<button class="tab ${tab === k ? 'on' : ''}" data-act="panelTab" data-v="${k}">${l}</button>`).join('')}</div>
         ${contenu}
-        ${S.loaded && ['table', 'combat'].includes(tab) ? journalJets() : ''}
       </section>
       ${sel ? `<aside class="drawer">
         <div class="drawer-head"><span class="muted small">Fiche de ${esc(sel.joueur || 'joueur')}</span><a class="btn sm ghost" href="#/panel">✕ Fermer</a></div>
@@ -246,7 +244,6 @@ export function initMD() {
   S.unsubs.push(store.watchCol('mondes', null, (l) => { S.mondesEtat = l; softRender(); }, err));
   chargerBestiaire();
   S.unsubs.push(store.watchDocument('combat', 'actuel', (d) => { S.combat = d; softRender(); }, err));
-  S.unsubs.push(store.watchRecents('jets', 't', 30, (l) => { S.jets = l; softRender(); }, err));
 }
 // Les fiches ont changé : la projection du combat pour les joueurs suit (PV des Gardiens)
 export function surFiches() { if (S.combat?.actif) publierCombat(); }

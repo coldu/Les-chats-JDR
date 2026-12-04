@@ -120,11 +120,6 @@ function firebaseStore(config) {
       const q = filtre ? fb.query(c, fb.where(...filtre)) : fb.query(c);
       return fb.onSnapshot(q, (sn) => cb(snapToList(sn)), onErr);
     },
-    // Les n documents les plus récents (champ numérique « champ », décroissant)
-    watchRecents(name, champ, n, cb, onErr) {
-      const q = fb.query(fb.collection(db, name), fb.orderBy(champ, 'desc'), fb.limit(n));
-      return fb.onSnapshot(q, (sn) => cb(snapToList(sn)), onErr);
-    },
     watchDocument(name, id, cb, onErr) { return fb.onSnapshot(fb.doc(db, name, id), (d) => cb(d.exists() ? { id: d.id, ...d.data() } : null), onErr); },
     async setDocument(name, id, data) {
       const clean = JSON.parse(JSON.stringify(data));
@@ -135,12 +130,6 @@ function firebaseStore(config) {
     removeDocument(name, id) { return fb.deleteDoc(fb.doc(db, name, id)); },
     // Lecture ponctuelle d'une collection entière (sauvegarde du MD)
     async lireCollection(name) { return snapToList(await fb.getDocs(fb.collection(db, name))); },
-    // Dossier du contenu sous licence (contenu/<clé>/) : lisible par les personnes connectées seulement
-    async cheminContenu() {
-      const d = await fb.getDoc(fb.doc(db, 'config', 'contenu'));
-      return d.exists() ? d.data().chemin || null : null;
-    },
-    definirCheminContenu(chemin) { return fb.setDoc(fb.doc(db, 'config', 'contenu'), { chemin, majLe: fb.serverTimestamp() }); },
     watchNote(id, cb) { return fb.onSnapshot(fb.doc(db, 'notesMD', id), (d) => cb(d.exists() ? d.data().texte || '' : ''), () => cb('')); },
     saveNote(id, texte) { return fb.setDoc(fb.doc(db, 'notesMD', id), { texte, majLe: fb.serverTimestamp() }); },
   };
@@ -212,12 +201,6 @@ function demoStore() {
       emit();
       return on(k, emit);
     },
-    watchRecents(name, champ, n, cb) {
-      const k = cle(name);
-      const emit = () => cb(Object.entries(read(k, {})).map(([id, d]) => ({ id, ...d })).sort((a, b) => (b[champ] || 0) - (a[champ] || 0)).slice(0, n));
-      emit();
-      return on(k, emit);
-    },
     watchDocument(name, id, cb) {
       const k = cle(name);
       const emit = () => { const d = read(k, {})[id]; cb(d ? { id, ...d } : null); };
@@ -238,9 +221,6 @@ function demoStore() {
       const all = read(k, {});
       return Object.entries(all).map(([id, d]) => ({ id, ...(name === 'notesMD' ? { texte: d } : d) }));
     },
-    // En démo, le contenu est dans data/ et assets/ à côté de la page
-    async cheminContenu() { return ''; },
-    async definirCheminContenu() {},
     watchNote(id, cb) { const emit = () => cb(read(K_NOTES, {})[id] || ''); emit(); return on(K_NOTES, emit); },
     async saveNote(id, texte) { const n = read(K_NOTES, {}); n[id] = texte; write(K_NOTES, n); },
   };

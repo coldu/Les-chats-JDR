@@ -105,22 +105,6 @@ service cloud.firestore {
     // Combat tel que le voient les joueurs (noms masqués, sans PV des adversaires)
     match /combatPublic/{id} { allow read: if signedIn(); allow write: if isMD(); }
 
-    // Chemin secret du contenu sous licence (outils/contenu.py) : lisible une fois connecté, écrit par le MD
-    match /config/{id} { allow read: if signedIn(); allow write: if isMD(); }
-
-    function jetValide() {
-      let d = request.resource.data;
-      return texte(d.libelle, 120) && d.total is number && texte(d.get('detail', ''), 300) && d.t is number;
-    }
-    // Jets de dés lancés depuis les fiches : le joueur écrit ceux de ses chats, le MD voit tout et vide le journal
-    match /jets/{id} {
-      allow read: if isMD() || isOwner();
-      allow create: if isMD() || (request.resource.data.ownerUid == request.auth.uid && proprietaireDuChat(request.resource.data.catId)
-                                  && jetValide());
-      allow update: if isMD() || (isOwner() && request.resource.data.ownerUid == request.auth.uid
-                                  && request.resource.data.catId == resource.data.catId && jetValide());
-      allow delete: if isMD();
-    }
 
     // Initiative lancée par le joueur en réponse à l'appel du MD (un document par chat)
     match /initiatives/{catId} {

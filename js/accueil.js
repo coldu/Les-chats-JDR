@@ -1,7 +1,9 @@
 // Connexion, liste « Mes chats », compte et combat vu par les joueurs.
+import { carteDe } from './carte-rendu.js';
+import { blocCarte, sourceCarte } from './carte-interaction.js';
 import { store } from './store.js';
 import { NOM_CAMPAGNE } from './config.js';
-import { etatPV, ETATS_RESUMES, race, urlContenu } from './data.js';
+import { etatPV, ETATS_RESUMES, race, statsDe, vignette } from './data.js';
 import { actions, barrePV, esc, go, imgRace, nbMorts, nomClasse, render, S, shell, statutBadge, toast } from './ui.js';
 
 export function viewLogin() {
@@ -86,6 +88,7 @@ export function viewCombatJoueur() {
       <div><span class="muted small">Round</span><div class="round">${cb.round}</div></div>
       <div class="grow"><span class="muted small">Au tour de</span><div class="tour-de">${esc(cb.combattants[cb.tour]?.nom || '—')}</div></div>
     </div>
+    ${cb.carte ? `<div class="card mt-6">${blocCarte('public')}</div>` : ''}
     ${(cb.compteurs || []).map((x) => `<div class="card cpt ${x.val >= x.max ? 'plein' : ''}" style="margin-top:.6rem"><span class="grow"><b>⏳ ${esc(x.nom)}</b><div class="cpt-cases">${Array.from({ length: x.max }, (_, i) => `<span class="${i < x.val ? 'on' : ''}"></span>`).join('')}</div></span><b>${x.val}/${x.max}</b></div>`).join('')}
     <div class="stack mt-8">${cb.combattants.map((k, i) => {
       const moi = k.type === 'chat' && mes.has(k.catId);
@@ -93,7 +96,7 @@ export function viewCombatJoueur() {
       return `<div class="card combattant ${k.type} ${i === cb.tour ? 'actif' : ''} ${moi ? 'moi' : ''} ${k.type === 'monstre' && k.etat === 'Hors de combat' ? 'ko' : ''}">
         <div class="row nowrap gap-7">
           <span class="cbt-init" title="Ordre de passage">${i + 1}</span>
-          <img loading="lazy" decoding="async" class="cbt-portrait" src="${esc(urlContenu(k.img, true) || 'assets/inconnu.svg')}" alt="">
+          <img loading="lazy" decoding="async" class="cbt-portrait" src="${esc(vignette(k.img) || 'assets/inconnu.svg')}" alt="">
           <span class="grow"><b>${esc(k.nom)}</b>${moi ? ' <span class="badge chat">toi</span>' : ''}<br>
             <span class="muted small">${k.type === 'chat' ? `PV ${k.pv}/${k.max}${k.temp ? ` <span class="gold">+${k.temp} temp.</span>` : ''}${k.humain ? ' · 🧍' : ' · 🐈'}` : esc(k.etat)}</span></span>
           ${moi ? `<a class="btn sm" href="#/chat/${k.catId}">Ma fiche</a>` : ''}
@@ -145,8 +148,6 @@ Object.assign(actions, {
     await store.signInDemo(n, document.getElementById('demoMD').checked);
   },
   async logout() {
-    // Contenu sous licence gardé hors ligne par le service worker : effacé à la déconnexion
-    if (window.caches) await caches.delete('gardiens-contenu').catch(() => {});
     await store.signOut();
     go('#/');
   },
@@ -168,4 +169,20 @@ Object.assign(actions, {
     catch (e) { console.error(e); toast('Échec.'); }
   },
   nouveau() { S.draft = null; S.draftFor = null; go('#/creer'); },
+});
+
+// Battle map vue par les joueurs : adversaires masqués selon le choix du MD ; zone de déplacement de ses chats seulement
+sourceCarte('public', () => {
+  const cb = S.combatPub; if (!cb?.carte) return null;
+  const mes = new Set(S.cats.filter((c) => c.ownerUid === S.user?.uid).map((c) => c.id));
+  return {
+    carte: carteDe(cb.carte),
+    jetons: cb.combattants.filter((k) => k.pos).map((k, i) => ({
+      k: k.k, x: k.pos.x, y: k.pos.y, nom: k.nom, camp: k.type === 'chat' ? 'joueurs' : 'ennemis', img: vignette(k.img) || null, catId: k.catId,
+      actif: i === cb.tour, ko: k.type === 'chat' ? k.pv <= 0 : k.etat === 'Hors de combat', sel: k.type === 'chat' && mes.has(k.catId),
+      lettre: (k.nom || '?').slice(0, 2).toUpperCase(), num: (k.nom || '').match(/(\d+)$/)?.[1] || '',
+    })),
+    vitesse: (j) => statsDe(S.cats.find((c) => c.id === j.catId) || {}).vitesse,
+    cercle: (j) => mes.has(j.catId),
+  };
 });

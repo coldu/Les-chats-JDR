@@ -1,8 +1,5 @@
 // Données de jeu (générées depuis le vault par outils/sync-vault.py : ne pas les modifier à la main).
-// Chargées APRÈS la connexion par chargerDonnees(base) : en ligne, elles sont sous un chemin secret
-// (contenu/<clé>/, voir outils/contenu.py) que seules les personnes connectées peuvent lire ;
-// en démo locale, base = '' (dossier data/). Les exports ci-dessous sont remplis à ce moment-là.
-export let BASE = ''; // dossier du contenu sous licence (données et images)
+// Chargées après la connexion par chargerDonnees() ; les exports ci-dessous sont remplis à ce moment-là.
 export let DONS;
 export let MANIFESTATIONS;
 export let MANOEUVRES;
@@ -33,13 +30,12 @@ export let COUT_PM = {};
 let chargees = false;
 export const donneesChargees = () => chargees;
 
-export async function chargerDonnees(base = '') {
-  const charger = (f) => fetch(`${base}data/${f}.json`, { cache: 'no-cache' })
+export async function chargerDonnees() {
+  const charger = (f) => fetch(`data/${f}.json`, { cache: 'no-cache' })
     .then((r) => { if (!r.ok) throw new Error(`data/${f}.json : ${r.status}`); return r.json(); });
   const [dRaces, dOrigines, dSocle, dClasses, dComp, dRegles, dObjets, dSorts, dOptions] = await Promise.all(
     ['races', 'origines', 'socle', 'classes', 'competences', 'regles', 'objets', 'sorts', 'options'].map((f) => charger(f).catch((e) => { if (f !== 'options') throw e; return {}; })),
   );
-  BASE = base;
   DONS = dOptions.dons || [];
   MANIFESTATIONS = dOptions.manifestations || [];
   MANOEUVRES = dOptions.manoeuvres || [];
@@ -72,13 +68,8 @@ export async function chargerDonnees(base = '') {
   chargees = true;
 }
 
-// Adresse d'une image du contenu (races, monstres). vignette : petite version des monstres (en ligne seulement,
-// générée par outils/contenu.py) pour les listes et le combat.
-export function urlContenu(chemin, vignette = false) {
-  if (!chemin || !/^assets\/(races|monstres)\//.test(chemin)) return chemin;
-  if (vignette && BASE && chemin.startsWith('assets/monstres/')) return `${BASE}assets/monstres/vignettes/${chemin.slice(16)}`;
-  return BASE + chemin;
-}
+// Petite version d'une image de monstre (listes et combat), générée par outils/vignettes.py
+export const vignette = (chemin) => chemin?.replace(/^assets\/monstres\/(?=[^/]+$)/, 'assets/monstres/vignettes/');
 
 export const wikiUrl = (c) => (c?.wiki ? `https://dnd5e.wikidot.com/${c.wiki}` : null);
 

@@ -1,23 +1,25 @@
 // Panneau MD : séances, Mondes, rencontres, bestiaire et butin.
 import { store, op } from '../store.js';
 import {
-  BASE, catalogue, CATS_OBJETS, difficulte, estParchemin, fmtMod, fpEquivalent, fpGroupe, fpTxt, fpVal, genererButin,
+  catalogue, CATS_OBJETS, difficulte, estParchemin, fmtMod, fpEquivalent, fpGroupe, fpTxt, fpVal, genererButin,
   ligneEchelle, noteObjet, OBJETS, parcheminDe, pxDeFp, sortDuParchemin,
 } from '../data.js';
 import {
   actions, ajouterInventaire, champParchemin, changeActions, clone, esc, imgMonstre, inputActions, monstre, render,
   renderGardeFocus, S, saveInventaire, softRender, toast, uid,
 } from '../ui.js';
+import { capacitesDe, brancherCapacites, reglageCapacites } from './capacites-ui.js';
+import { carteGroupe } from './carte-ui.js';
 import { catsDe, choixGroupe, ecrirePresents, groupeActif, lirePresents } from './groupe.js';
 
 export async function chargerBestiaire() {
   try {
-    const r = await fetch(`${BASE}data/bestiaire.json`, { cache: 'no-cache' });
+    const r = await fetch('data/bestiaire.json', { cache: 'no-cache' });
     if (!r.ok) throw new Error(r.status);
     const d = await r.json();
     S.bestiaire = d.monstres || [];
     S.bestiaireDate = r.headers.get('last-modified');
-    const rm = await fetch(`${BASE}data/mondes.json`, { cache: 'no-cache' }).catch(() => null);
+    const rm = await fetch('data/mondes.json', { cache: 'no-cache' }).catch(() => null);
     S.mondesVault = rm?.ok ? ((await rm.json()).mondes || []) : [];
   } catch (e) { console.warn('Bestiaire indisponible', e); S.bestiaire = []; }
   softRender();
@@ -70,8 +72,8 @@ export function panelSeances() {
         <select id="seStatut">${[['prevue', 'Prévue'], ['jouee', 'Jouée']].map(([k, l]) => `<option value="${k}" ${(se.statut || 'prevue') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <p class="muted small m-7-3">Participants</p>
       <div class="chips">${eligibles.map((c) => `<button class="chip ${parts.has(c.id) ? 'on' : ''}" data-act="seTogglePart" data-v="${c.id}">${esc(c.nom || '?')} <span class="muted">${esc(c.joueur || '')}</span></button>`).join('') || '<span class="muted small">Aucune fiche envoyée.</span>'}</div>
-      ${S.rencontres.length ? `<p class="muted small m-7-3">Rencontres prévues</p>
-      <div class="chips">${S.rencontres.map((r) => `<button class="chip ${rens.has(r.id) ? 'on' : ''}" data-act="seToggleRen" data-v="${r.id}">${esc(r.nom || 'Rencontre')}</button>`).join('')}</div>` : ''}
+      ${S.rencontres.length ? `<p class="muted small m-7-3">Groupes de monstres prévus</p>
+      <div class="chips">${S.rencontres.map((r) => `<button class="chip ${rens.has(r.id) ? 'on' : ''}" data-act="seToggleRen" data-v="${r.id}">${esc(`${dossierDe(r)} · ${nomGroupe(r)}`)}</button>`).join('')}</div>` : ''}
       <label class="field m-8-0"><span>Note de mission (visible par les Gardiens participants)</span><textarea id="seNote" class="hmin-140" placeholder="Objectif, contacts, Monde, consignes de Vif-Épine et d'Ester…">${esc(se.noteMission)}</textarea></label>
       <div class="row end mt-6">
         ${se.id ? (S.confirm === `se-${se.id}` ? `<button class="btn danger sm" data-act="seDel" data-e="${se.id}">Confirmer</button>` : `<button class="btn danger sm" data-act="seAskDel" data-e="${se.id}">Supprimer</button>`) : ''}
@@ -94,7 +96,7 @@ export function panelSeances() {
         <div class="row between"><h3>${esc(se.titre || 'Séance')}</h3><span class="badge ${se.statut === 'jouee' ? 'ok' : 'warn'}">${se.statut === 'jouee' ? 'Jouée' : 'Prévue'}</span></div>
         <p class="muted small m-2-5">${[se.monde, se.date && new Date(`${se.date}T12:00`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })].filter(Boolean).map(esc).join(' · ')}</p>
         <div class="chips">${catsDe(se.participants).map((c) => `<a class="chip" href="#/panel/${c.id}">${esc(c.nom || '?')}</a>`).join('') || '<span class="muted small">Pas de participants.</span>'}</div>
-        ${(se.rencontres || []).length ? `<p class="small m-5-0">⚔ ${(se.rencontres || []).map((rid) => esc(S.rencontres.find((r) => r.id === rid)?.nom || '?')).join(', ')}</p>` : ''}
+        ${(se.rencontres || []).length ? `<p class="small m-5-0">⚔ ${(se.rencontres || []).map((rid) => { const r = S.rencontres.find((x) => x.id === rid); return r ? esc(nomGroupe(r)) : '?'; }).join(', ')}</p>` : ''}
         ${se.noteMission ? `<details class="acc mt-4"><summary>Note de mission</summary><div class="prewrap small">${esc(se.noteMission)}</div></details>` : ''}
         <div class="row mt-6 gap-4">
           <button class="btn sm" data-act="seSoir" data-e="${se.id}">🎲 Table de ce soir</button>
@@ -152,39 +154,93 @@ export function butinRencontre(r, eq) {
   </div></details>`;
 }
 
-export function carteRencontre(r) {
+// ── Sur-groupes et groupes préparés (collection « rencontres ») ──
+// Un sur-groupe (one-shot, lieu…) réunit des groupes ; chaque groupe réunit autant de monstres qu'on veut.
+// Il n'est qu'un champ « dossier » des groupes : il existe tant qu'il en contient un.
+export const dossierDe = (r) => r.dossier || (r.oneshot && r.nom?.includes(' · ') ? r.nom.split(' · ')[0] : 'Divers');
+// Anciens imports : « Titre du one-shot · Nom » → on n'affiche que le nom dans son sur-groupe
+export const nomGroupe = (r) => (r.nom?.startsWith(`${dossierDe(r)} · `) ? r.nom.slice(dossierDe(r).length + 3) : r.nom || 'Groupe');
+const trie = (a, b) => a.localeCompare(b, 'fr', { numeric: true });
+const dossiers = () => [...new Set(S.rencontres.map(dossierDe))].sort(trie);
+// Ordre choisi par le MD (champ « ordre »), puis alphabétique pour les groupes jamais déplacés
+const groupesDe = (d) => S.rencontres.filter((r) => dossierDe(r) === d)
+  .sort((a, b) => (a.ordre ?? Infinity) - (b.ordre ?? Infinity) || trie(nomGroupe(a), nomGroupe(b)));
+const nbMonstres = (r) => (r.monstres || []).reduce((a, x) => a + (Number(x.nombre) || 1), 0);
+const ouvrir = (id) => { S.groupesOuverts ??= new Set(); S.groupesOuverts.add(id); };
+// Montre un groupe (après création, import…) : son sur-groupe est choisi et son accordéon ouvert
+export function montrerGroupe(id, dossier) { S.dossier = dossier; S.dosQ = ''; ouvrir(id); }
+
+// Garde les accordéons de groupes ouverts d'un rendu à l'autre
+document.addEventListener('toggle', (e) => {
+  const id = e.target.dataset?.groupe;
+  if (!id) return;
+  if (e.target.open) ouvrir(id); else S.groupesOuverts?.delete(id);
+}, true);
+
+function ligneMonstre(r, x, i) {
+  const m = monstre(x.mid); const lignes = m?.echelles?.[x.e || 0]?.lignes || [];
+  const l = ligneEchelle(m, x.fp, x.e || 0);
+  return `<div class="inv-row ren-ligne">
+    <span class="grow"><b>${esc(m?.nom || x.nom || '?')}</b>${m?.echelles?.length > 1 ? ` <span class="muted small">${esc(m.echelles[x.e || 0].titre)}</span>` : ''}<br>
+      <span class="muted small">${l ? `PV ${l.pv} · CA ${l.ca} · att. ${l.atk == null ? '—' : fmtMod(l.atk)} · DD ${l.dd ?? '—'}` : 'Monstre absent du bestiaire'}</span></span>
+    ${lignes.length ? `<select class="mini-select" data-act-change="renFp" data-e="${r.id}" data-i="${i}" aria-label="FP">${lignes.map((li) => `<option value="${esc(li.fp)}" ${fpVal(li.fp) === fpVal(x.fp) ? 'selected' : ''}>FP ${esc(li.fp)}${li.ref ? '*' : ''}</option>`).join('')}</select>` : ''}
+    <div class="counter compact"><button data-act="renNb" data-e="${r.id}" data-i="${i}" data-v="-1">−</button><div class="val">${x.nombre || 1}</div><button data-act="renNb" data-e="${r.id}" data-i="${i}" data-v="1">＋</button></div>
+  </div>
+  <details class="acc plus-combattant"><summary>Capacités : ${esc(m?.nom || x.nom || '?')} (${capacitesDe(x).length})</summary><div>${reglageCapacites(x, `g:${r.id}:${i}`)}</div></details>`;
+}
+
+// Compteurs préparés d'un groupe, rattachables à n'importe lequel de ses monstres
+function compteursGroupe(r) {
+  const noms = [...new Map((r.monstres || []).map((x) => [x.mid, monstre(x.mid)?.nom || x.nom])).entries()];
+  return `
+    <div class="section-title"><h3>⏳ Compteurs</h3></div>
+    ${(r.compteurs || []).map((c, i) => `<div class="row nowrap gap-4"><span class="grow small"><b>${esc(c.nom)}</b> <span class="muted">${c.max} cases · ${c.chance ? `${c.chance} %` : 'à la main'}${c.lie ? ` · au tour de ${esc(monstre(c.lie)?.nom || c.lie)}` : ''}${c.visible ? ' · visible des joueurs' : ''}${c.effet ? `<br>Effet : ${esc(c.effet)}` : ''}</span></span><button class="mini-edit" data-act="cptGrpSuppr" data-e="${r.id}" data-i="${i}" aria-label="Retirer ${esc(c.nom)}">✕</button></div>`).join('')}
+    <div class="row gap-4 mt-5">
+      <input type="text" id="cgNom-${r.id}" class="grow" placeholder="Nom (ex. Incantations)">
+      <input type="number" id="cgMax-${r.id}" class="num-in w-64" value="8" min="1" aria-label="Nombre de cases" title="Nombre de cases">
+      <input type="number" id="cgChance-${r.id}" class="num-in w-72" value="100" min="0" max="100" aria-label="Chance en %" title="Chance d'avancer au tour du monstre (%), 0 = à la main">
+    </div>
+    <div class="row gap-4 mt-4">
+      <select id="cgLie-${r.id}" class="grow" aria-label="Au tour de"><option value="">— à la main —</option>${noms.map(([mid, n]) => `<option value="${mid}">Au tour de ${esc(n)}</option>`).join('')}</select>
+      <label class="small"><input type="checkbox" id="cgVisible-${r.id}"> visible des joueurs</label>
+    </div>
+    <div class="row gap-4 mt-4"><input type="text" id="cgEffet-${r.id}" class="grow" placeholder="Effet quand il est plein (facultatif)"><button class="btn sm" data-act="cptGrpAjout" data-e="${r.id}">＋ Compteur</button></div>`;
+}
+
+export function accordeonGroupe(r, enCombat, i = 0, total = 1) {
   const fg = fpGroupe(groupeActif().cats);
   const eq = fpEquivalent(pxRencontre(r));
   const diff = difficulte(eq, fg);
   const ed = S.editRencontreNom === r.id;
+  const vide = !(r.monstres || []).length;
+  const n = nbMonstres(r);
   return `
-    <div class="card rencontre">
-      <div class="row between nowrap">
-        ${ed ? `<input type="text" id="renNom" value="${esc(r.nom)}" class="grow"><button class="btn sm primary" data-act="renNomSave" data-e="${r.id}">OK</button>`
-          : `<h3 class="grow">${esc(r.nom || 'Rencontre')} <button class="mini-edit" data-act="renNomEdit" data-e="${r.id}">✎</button></h3>`}
-        ${diff ? `<span class="badge ${diff.cls}">${diff.nom}</span>` : ''}
+    <details class="acc card rencontre" data-groupe="${r.id}" data-cle="g-${r.id}" ${S.groupesOuverts?.has(r.id) ? 'open' : ''}>
+      <summary><span class="ordre-groupe"><button class="mini-edit" data-act="renOrdre" data-e="${r.id}" data-v="-1" ${i === 0 ? 'disabled' : ''} aria-label="Monter ${esc(nomGroupe(r))}">▲</button><button class="mini-edit" data-act="renOrdre" data-e="${r.id}" data-v="1" ${i === total - 1 ? 'disabled' : ''} aria-label="Descendre ${esc(nomGroupe(r))}">▼</button></span><span class="grow"><b>${esc(nomGroupe(r))}</b> <span class="muted small">${n} monstre${n > 1 ? 's' : ''} · FP éq. ${fpTxt(eq)}</span></span>${diff ? `<span class="badge ${diff.cls}">${diff.nom}</span>` : ''}</summary>
+      <div>
+      ${(r.monstres || []).map((x, i) => ligneMonstre(r, x, i)).join('') || '<p class="muted small">Aucun monstre pour l\'instant.</p>'}
+      <div class="row gap-4 mt-5 nowrap">
+        <input type="text" list="listeBest" id="renAjout-${r.id}" data-renajout="${r.id}" class="grow" placeholder="Ajouter des monstres du bestiaire…" autocomplete="off">
+        <input type="number" id="renAjoutNb-${r.id}" data-renajout="${r.id}" class="num-in w-64" value="1" min="1" max="50" aria-label="Nombre">
+        <button class="btn sm" data-act="renMonstreAjout" data-e="${r.id}" aria-label="Ajouter">＋</button>
       </div>
-      <p class="muted small m-2-6">FP équivalent <b class="texte">${fpTxt(eq)}</b> · FP du groupe <b class="texte">${fg == null ? '—' : fpTxt(fg)}</b></p>
-      ${(r.monstres || []).map((x, i) => {
-        const m = monstre(x.mid); const lignes = m?.echelles?.[x.e || 0]?.lignes || [];
-        const l = ligneEchelle(m, x.fp, x.e || 0);
-        return `<div class="inv-row ren-ligne">
-          <span class="grow"><b>${esc(m?.nom || x.nom || '?')}</b>${m?.echelles?.length > 1 ? ` <span class="muted small">${esc(m.echelles[x.e || 0].titre)}</span>` : ''}<br>
-            <span class="muted small">${l ? `PV ${l.pv} · CA ${l.ca} · att. ${l.atk == null ? '—' : fmtMod(l.atk)} · DD ${l.dd ?? '—'} · ${l.fixe ? ' · profil fixe (pas de mise à l\'échelle)' : ` · dégâts ×${String(l.mult).replace('.', ',')}`}` : 'Monstre absent du bestiaire importé'}</span></span>
-          ${lignes.length ? `<select class="mini-select" data-act-change="renFp" data-e="${r.id}" data-i="${i}">${lignes.map((li) => `<option value="${esc(li.fp)}" ${fpVal(li.fp) === fpVal(x.fp) ? 'selected' : ''}>FP ${esc(li.fp)}${li.ref ? '*' : ''}</option>`).join('')}</select>` : ''}
-          <div class="counter compact"><button data-act="renNb" data-e="${r.id}" data-i="${i}" data-v="-1">−</button><div class="val" style="min-width:30px">${x.nombre || 1}</div><button data-act="renNb" data-e="${r.id}" data-i="${i}" data-v="1">＋</button></div>
-        </div>`;
-      }).join('') || '<p class="muted small">Aucun monstre : ajoute-en depuis l\'onglet Bestiaire.</p>'}
-      ${(r.compteurs || []).length ? `<p class="small m-5-0">⏳ ${r.compteurs.map((x) => `<b>${esc(x.nom)}</b> ${x.max}${x.chance ? ` · ${x.chance} %${x.lie ? ` au tour de ${esc(monstre(x.lie)?.nom || x.lie)}` : ''}` : ''}`).join(' · ')} <span class="muted">(créé au lancement du combat)</span></p>` : ''}
-      ${butinRencontre(r, eq)}
-      <div class="row mt-7 gap-4">
-        <button class="btn sm" data-act="renAjuster" data-e="${r.id}" ${!(r.monstres || []).length || fg == null ? 'disabled' : ''}>⚖ Ajuster au groupe</button>
-        <button class="btn sm gold" data-act="combatDepuis" data-e="${r.id}" ${!(r.monstres || []).length ? 'disabled' : ''}>⚔ Lancer le combat</button>
-        <span class="grow"></span>
-        <button class="btn sm ghost" data-act="renDup" data-e="${r.id}" title="Dupliquer">⧉</button>
-        ${S.confirm === `ren-${r.id}` ? `<button class="btn sm danger" data-act="renDel" data-e="${r.id}">Confirmer</button>` : `<button class="btn sm ghost" data-act="renAskDel" data-e="${r.id}" title="Supprimer">🗑</button>`}
+      ${enCombat ? '' : carteGroupe(r)}
+      <button class="btn gold block mt-8" data-act="${enCombat ? 'combatRenfort' : 'combatStart'}" data-e="${r.id}" ${vide ? 'disabled' : ''}>${enCombat ? '＋ Faire entrer ce groupe dans le combat' : '⚔ Lancer le combat'}</button>
+      <details class="acc" data-cle="reg-${r.id}"><summary>Réglages du groupe (nom, compteurs, butin, ajuster)</summary><div>
+        <div class="row gap-4">
+          ${ed ? `<input type="text" id="renNom" value="${esc(nomGroupe(r))}" class="grow" aria-label="Nom du groupe"><button class="btn sm primary" data-act="renNomSave" data-e="${r.id}">OK</button>`
+            : `<button class="btn sm ghost" data-act="renNomEdit" data-e="${r.id}">✎ Renommer</button>`}
+          <button class="btn sm ghost" data-act="renDup" data-e="${r.id}">⧉ Dupliquer</button>
+          <button class="btn sm" data-act="renAjuster" data-e="${r.id}" ${vide || fg == null ? 'disabled' : ''}>⚖ Ajuster aux joueurs</button>
+          ${S.confirm === `ren-${r.id}` ? `<button class="btn sm danger" data-act="renDel" data-e="${r.id}">Confirmer la suppression</button>` : `<button class="btn sm ghost" data-act="renAskDel" data-e="${r.id}">🗑 Supprimer</button>`}
+        </div>
+        <label class="small mt-5" style="display:block"><span class="muted">Ranger dans le sur-groupe</span>
+          <select data-act-change="renDossier" data-e="${r.id}">${dossiers().map((d) => `<option ${d === dossierDe(r) ? 'selected' : ''}>${esc(d)}</option>`).join('')}</select></label>
+        ${compteursGroupe(r)}
+        ${butinRencontre(r, eq)}
+      </div></details>
       </div>
-    </div>`;
+    </details>`;
 }
 
 export const NIVEAUX_FISSURES = [[1, 'Murmure', 'ok'], [3, 'Déchirure', 'chat'], [5, 'Brèche', 'warn'], [6, 'Effondrement', 'bad']];
@@ -300,19 +356,49 @@ export function genererRencontreMonde(w, lieu, diff, fg) {
 export async function chargerOneshots() {
   if (S.oneshots) return;
   S.oneshots = [];
-  try { const r = await fetch(`${BASE}data/oneshots.json`, { cache: 'no-cache' }); if (r.ok) S.oneshots = (await r.json()).oneshots || []; } catch (e) { console.warn(e); }
+  try { const r = await fetch('data/oneshots.json', { cache: 'no-cache' }); if (r.ok) S.oneshots = (await r.json()).oneshots || []; } catch (e) { console.warn(e); }
   softRender();
 }
 
-export function panelRencontres() {
+function listeDossiers() {
+  const q = (S.dosQ || '').trim().toLowerCase();
+  const vus = dossiers().filter((d) => !q || d.toLowerCase().includes(q)
+    || groupesDe(d).some((r) => nomGroupe(r).toLowerCase().includes(q) || (r.monstres || []).some((x) => (x.nom || '').toLowerCase().includes(q))));
+  return vus.map((d) => {
+    const n = groupesDe(d).length;
+    return `<button class="dossier ${d === S.dossier ? 'on' : ''}" data-act="dosSel" data-v="${esc(d)}" aria-pressed="${d === S.dossier}"><span class="grow">${esc(d)}</span><span class="muted small">${n} groupe${n > 1 ? 's' : ''}</span></button>`;
+  }).join('') || `<p class="muted small m-0">${S.rencontres.length ? 'Aucun résultat.' : 'Aucun sur-groupe : crée-en un ou importe un one-shot.'}</p>`;
+}
+
+export function groupesMonstres(enCombat) {
   chargerOneshots();
+  const l = dossiers();
+  if (!l.includes(S.dossier)) S.dossier = l[0] || null;
+  const d = S.dossier;
+  const ed = S.editDossier === d;
   return `
-    ${choixGroupe()}
-    <div class="toolbar mt-10"><span class="muted small grow">Prépare tes groupes de monstres types ; « ⚖ Ajuster » règle leur FP sur le groupe.</span>
-      ${(S.oneshots || []).length ? `<select id="osImport" class="wmax-220"><option value="">📥 Rencontres d'un one-shot…</option>${S.oneshots.map((o) => `<option value="${esc(o.id)}">${esc(o.titre)} (${o.rencontres.length})</option>`).join('')}</select><button class="btn sm" data-act="osImport">Importer</button>` : ''}
-      <button class="btn sm primary" data-act="renNew">＋ Rencontre</button></div>
+    <details class="deroulant" data-cle="deroulant-dossiers">
+      <summary aria-label="Choisir le sur-groupe"><span class="grow">${d ? esc(d) : 'Choisir un sur-groupe'}</span>${d ? `<span class="muted small">${groupesDe(d).length} groupe${groupesDe(d).length > 1 ? 's' : ''}</span>` : ''}</summary>
+      <div class="deroulant-panneau">
+        <input type="text" id="dosQ" value="${esc(S.dosQ || '')}" placeholder="Rechercher un sur-groupe, un groupe, un monstre…" aria-label="Rechercher" autocomplete="off">
+        <div class="dossiers" id="dosListe">${listeDossiers()}</div>
+        <div class="row gap-4 nowrap">
+          <input type="text" id="dosNouveau" class="grow" placeholder="Nouveau sur-groupe (ex. One-shot 1)" autocomplete="off">
+          <button class="btn sm primary" data-act="dosNew">＋ Créer</button>
+        </div>
+        ${(S.oneshots || []).length ? `<div class="row gap-4 mt-5 nowrap"><select id="osImport" class="grow" aria-label="One-shot"><option value="">📥 Importer un one-shot comme sur-groupe…</option>${S.oneshots.map((o) => `<option value="${esc(o.id)}">${esc(o.titre)} (${o.rencontres.length} groupes)</option>`).join('')}</select><button class="btn sm ghost" data-act="osImport">Importer</button></div>` : ''}
+      </div>
+    </details>
+    ${d ? `
+    <div class="section-title">
+      ${ed ? `<input type="text" id="dosNom" value="${esc(d)}" class="grow" aria-label="Nom du sur-groupe"><button class="btn sm primary" data-act="dosNomSave">OK</button>`
+        : `<h3 class="grow">${esc(d)}</h3><button class="btn sm ghost" data-act="dosNomEdit" aria-label="Renommer le sur-groupe">✎</button>
+      ${S.confirm === 'dos' ? '<button class="btn sm danger" data-act="dosDel">Supprimer ses groupes</button>' : '<button class="btn sm ghost" data-act="dosAskDel" aria-label="Supprimer le sur-groupe">🗑</button>'}`}
+    </div>
+    <div class="stack">${groupesDe(d).map((r, i, l) => accordeonGroupe(r, enCombat, i, l.length)).join('')}</div>
+    <button class="btn ghost block mt-6" data-act="renNew">＋ Groupe dans « ${esc(d)} »</button>` : ''}
     <datalist id="catalogueObjets">${catalogue().map((x) => `<option value="${esc(x.nom)}"></option>`).join('')}</datalist>
-    <div class="ren-grid">${S.rencontres.map(carteRencontre).join('') || '<div class="card empty"><div class="big">⚔</div><p>Aucune rencontre préparée.</p></div>'}</div>`;
+    <datalist id="listeBest">${S.bestiaire.map((m) => `<option value="${esc(m.nom)}">FP ${esc(m.fp || '?')}</option>`).join('')}</datalist>`;
 }
 
 export function panelBestiaire() {
@@ -354,7 +440,7 @@ export function panelBestiaire() {
         <div class="kpis kpis-3"><div class="kpi"><div class="l">PV</div><div class="n">${sel.pv ?? '—'}</div></div><div class="kpi"><div class="l">CA</div><div class="n">${sel.ca ?? '—'}</div></div><div class="kpi"><div class="l">Initiative</div><div class="n">${fmtMod(sel.init || 0)}</div></div></div>
         <p class="muted small m-4-0">Pas de table d'échelle : profil tel quel${sel.categorie === 'AideDD' ? '' : ' (règle générale : Mise à l\'échelle des monstres)'}.</p>`}
         <div class="row mt-8 nowrap">
-          <select id="ajoutRen" class="grow">${S.rencontres.map((r) => `<option value="${r.id}">${esc(r.nom || 'Rencontre')}</option>`).join('')}<option value="__new">＋ Nouvelle rencontre</option></select>
+          <select id="ajoutRen" class="grow">${S.rencontres.map((r) => `<option value="${r.id}">${esc(`${dossierDe(r)} · ${nomGroupe(r)}`)}</option>`).join('')}<option value="__new">＋ Nouveau groupe</option></select>
           <button class="btn sm gold" data-act="monstreAjout">Ajouter</button>
         </div>
         ${mondes().length ? `<div class="row small" style="gap:.35rem;margin-top:.7rem;flex-wrap:wrap"><span class="muted">🌍 Mondes :</span>${mondes().map((w) => { const on = monstresDuMonde(w).includes(sel.id); return `<button class="chip ${on ? 'on' : ''}" data-act="mondeTag" data-w="${w.id}" data-m="${esc(sel.id)}" title="${on ? 'Retirer de ce Monde' : 'Ajouter à ce Monde'}">${on ? '✓ ' : ''}${esc(w.nom)}</button>`; }).join('')}</div>` : ''}
@@ -506,22 +592,76 @@ Object.assign(actions, {
     toast('Participants marqués présents ce soir.'); render();
   },
   // ── rencontres ──
+  cptGrpAjout(t) {
+    const g = (i) => document.getElementById(`${i}-${t.dataset.e}`);
+    const nom = g('cgNom').value.trim(); if (!nom) return toast('Donne un nom au compteur.');
+    const c = { nom, max: Math.max(1, Number(g('cgMax').value) || 1), chance: Math.max(0, Math.min(100, Number(g('cgChance').value) || 0)), lie: g('cgLie').value || null, visible: g('cgVisible').checked, effet: g('cgEffet').value.trim() };
+    majRencontre(t.dataset.e, (r) => { r.compteurs = [...(r.compteurs || []), c]; });
+  },
+  cptGrpSuppr(t) { majRencontre(t.dataset.e, (r) => { r.compteurs.splice(Number(t.dataset.i), 1); }); },
+  dosSel(t) { document.querySelector('.deroulant')?.removeAttribute('open'); S.dossier = t.dataset.v; S.editDossier = null; S.editRencontreNom = null; S.renObj = null; render(); },
+  async dosNew() {
+    const nom = document.getElementById('dosNouveau')?.value.trim(); if (!nom) return toast('Donne un nom au sur-groupe.');
+    if (dossiers().includes(nom)) { S.dossier = nom; render(); return toast('Ce sur-groupe existe déjà.'); }
+    document.getElementById('dosNouveau').value = '';
+    document.querySelector('.deroulant')?.removeAttribute('open');
+    const id = await store.setDocument('rencontres', null, { dossier: nom, nom: 'Groupe 1', monstres: [] });
+    montrerGroupe(id, nom); render();
+  },
+  dosNomEdit() { S.editDossier = S.dossier; render(); document.getElementById('dosNom')?.select(); },
+  async dosNomSave() {
+    const nom = document.getElementById('dosNom').value.trim(); const ancien = S.dossier; S.editDossier = null;
+    if (!nom || nom === ancien) return render();
+    const l = groupesDe(ancien).map((r) => [r.id, nomGroupe(r)]);
+    S.dossier = nom;
+    for (const [id, court] of l) await majRencontre(id, (r) => { r.dossier = nom; r.nom = court; });
+  },
+  dosAskDel() { S.confirm = 'dos'; render(); },
+  async dosDel() {
+    S.confirm = null;
+    const l = groupesDe(S.dossier);
+    S.dossier = null;
+    for (const r of l) await store.removeDocument('rencontres', r.id);
+    toast(`Sur-groupe supprimé (${l.length} groupe${l.length > 1 ? 's' : ''}).`);
+    render();
+  },
+  // Déplace un groupe d'un cran dans son sur-groupe ; seuls les groupes dont la place change sont enregistrés
+  async renOrdre(t) {
+    const r = S.rencontres.find((x) => x.id === t.dataset.e); if (!r) return;
+    const l = groupesDe(dossierDe(r));
+    const i = l.indexOf(r); const j = i + Number(t.dataset.v);
+    if (j < 0 || j >= l.length) return;
+    [l[i], l[j]] = [l[j], l[i]];
+    for (const [k, g] of l.entries()) if (g.ordre !== k) await majRencontre(g.id, (x) => { x.ordre = k; });
+  },
   async renNew() {
-    const id = await store.setDocument('rencontres', null, { nom: `Rencontre ${S.rencontres.length + 1}`, monstres: [] });
-    S.editRencontreNom = id; render();
+    const dossier = S.dossier || 'Divers';
+    const id = await store.setDocument('rencontres', null, { dossier, nom: `Groupe ${groupesDe(dossier).length + 1}`, ordre: groupesDe(dossier).length, monstres: [] });
+    montrerGroupe(id, dossier); render();
+  },
+  renMonstreAjout(t) {
+    const champ = document.getElementById(`renAjout-${t.dataset.e}`);
+    const nom = champ?.value.trim(); if (!nom) return;
+    const m = S.bestiaire.find((x) => x.nom.toLowerCase() === nom.toLowerCase()); if (!m) return toast('Monstre introuvable : choisis-le dans la liste.');
+    const n = Math.max(1, Math.min(50, Number(document.getElementById(`renAjoutNb-${t.dataset.e}`).value) || 1));
+    champ.value = '';
+    majRencontre(t.dataset.e, (r) => {
+      const ex = r.monstres.find((x) => x.mid === m.id && fpVal(x.fp) === fpVal(m.fp) && !(x.e || 0));
+      if (ex) ex.nombre = (Number(ex.nombre) || 1) + n; else r.monstres.push({ mid: m.id, nom: m.nom, fp: m.fp, e: 0, nombre: n });
+    });
   },
   async osImport() {
     const o = (S.oneshots || []).find((x) => x.id === document.getElementById('osImport')?.value);
     if (!o) return toast('Choisis un one-shot.');
     let n = 0;
     for (const r of o.rencontres) {
-      const nom = `${o.titre} · ${r.nom}`;
-      if (S.rencontres.some((x) => x.nom === nom)) continue;
+      if (groupesDe(o.titre).some((x) => nomGroupe(x) === r.nom)) continue;
       const monstres = r.monstres.filter((x) => monstre(x.mid)).map((x) => ({ mid: x.mid, nom: monstre(x.mid).nom, fp: x.fp || monstre(x.mid).fp, e: 0, nombre: x.nombre }));
-      await store.setDocument('rencontres', null, { nom, monstres, butin: r.butin || [], compteurs: r.compteur ? [r.compteur] : [], oneshot: o.id });
+      await store.setDocument('rencontres', null, { dossier: o.titre, nom: r.nom, monstres, butin: r.butin || [], compteurs: r.compteur ? [r.compteur] : [], oneshot: o.id });
       n++;
     }
-    toast(n ? `${n} rencontre${n > 1 ? 's' : ''} importée${n > 1 ? 's' : ''} depuis « ${o.titre} ».` : 'Déjà importées.');
+    document.querySelector('.deroulant')?.removeAttribute('open'); S.dossier = o.titre; S.dosQ = ''; render();
+    toast(n ? `« ${o.titre} » : ${n} groupe${n > 1 ? 's' : ''} importé${n > 1 ? 's' : ''}.` : 'Déjà importé.');
   },
   renObjNew(t) { S.renObj = { renId: t.dataset.e, i: null, cat: t.dataset.v }; render(); document.getElementById('roNom')?.focus(); },
   renObjEdit(t) { S.renObj = { renId: t.dataset.e, i: Number(t.dataset.i) }; render(); },
@@ -557,7 +697,7 @@ Object.assign(actions, {
     for (const x of r.butin) donnerObjet(cible, x, x.qte || 1);
   },
   renNomEdit(t) { S.editRencontreNom = t.dataset.e; render(); document.getElementById('renNom')?.focus(); },
-  renNomSave(t) { const nom = document.getElementById('renNom').value.trim() || 'Rencontre'; S.editRencontreNom = null; majRencontre(t.dataset.e, (r) => { r.nom = nom; }); },
+  renNomSave(t) { const nom = document.getElementById('renNom').value.trim() || 'Groupe'; S.editRencontreNom = null; majRencontre(t.dataset.e, (r) => { r.dossier = dossierDe(r); r.nom = nom; }); },
   renNb(t) {
     majRencontre(t.dataset.e, (r) => {
       const x = r.monstres[Number(t.dataset.i)]; if (!x) return;
@@ -584,12 +724,11 @@ Object.assign(actions, {
   },
   async renDup(t) {
     const r = S.rencontres.find((x) => x.id === t.dataset.e); if (!r) return;
-    const { id, ...data } = clone(r); data.nom = `${r.nom} (copie)`;
-    await store.setDocument('rencontres', null, data);
+    const { id, ...data } = clone(r); data.dossier = dossierDe(r); data.nom = `${nomGroupe(r)} (copie)`;
+    montrerGroupe(await store.setDocument('rencontres', null, data), data.dossier); render();
   },
   renAskDel(t) { S.confirm = `ren-${t.dataset.e}`; render(); },
   async renDel(t) { S.confirm = null; await store.removeDocument('rencontres', t.dataset.e); },
-  combatDepuis(t) { S.combatRen = t.dataset.e; S.panelTab = 'combat'; render(); },
   // ── bestiaire ──
   bestCat(t) { S.bestCat = t.dataset.v; render(); },
   monstreSel(t) { S.monstreSel = t.dataset.v; S.monstreEch = 0; S.monstreFp = null; render(); document.querySelector('.monstre-detail')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); },
@@ -606,14 +745,16 @@ Object.assign(actions, {
     const e = S.monstreEch || 0;
     const fp = S.monstreFp ?? m.fp;
     let rid = document.getElementById('ajoutRen').value;
-    const nomNouveau = `Rencontre ${S.rencontres.length + 1}`;
-    if (rid === '__new') rid = await store.setDocument('rencontres', null, { nom: nomNouveau, monstres: [] });
-    const r = S.rencontres.find((x) => x.id === rid) || { nom: nomNouveau, monstres: [] };
+    const dossier = S.dossier || 'Divers';
+    const nomNouveau = `Groupe ${groupesDe(dossier).length + 1}`;
+    if (rid === '__new') rid = await store.setDocument('rencontres', null, { dossier, nom: nomNouveau, monstres: [] });
+    const r = S.rencontres.find((x) => x.id === rid) || { dossier, nom: nomNouveau, monstres: [] };
     const data = clone(r); delete data.id;
     const ex = data.monstres.find((x) => x.mid === m.id && fpVal(x.fp) === fpVal(fp) && (x.e || 0) === e);
     if (ex) ex.nombre = (Number(ex.nombre) || 1) + 1; else data.monstres.push({ mid: m.id, nom: m.nom, fp, e, nombre: 1 });
     await store.setDocument('rencontres', rid, data);
-    toast(`${m.nom} (FP ${fp}) ajouté à « ${data.nom || 'la rencontre'} ».`);
+    montrerGroupe(rid, dossierDe(data));
+    toast(`${m.nom} (FP ${fp}) ajouté à « ${nomGroupe(data)} » (${dossierDe(data)}).`);
   },
   finOneShot(t) { S.finOneShot = t.dataset.v === '1'; render(); },
   async finOneShotOk() {
@@ -656,10 +797,10 @@ Object.assign(actions, {
     const r = genererRencontreMonde(w, g.lieu || '', g.diff || 'equilibree', fg);
     if (!r) return toast('Aucun monstre pour ce lieu.');
     const nomDiff = { facile: 'facile', equilibree: 'équilibrée', difficile: 'difficile', mortelle: 'mortelle' }[g.diff || 'equilibree'];
-    const data = { nom: `${w.nom}${g.lieu ? ` · ${g.lieu}` : ''} (${nomDiff})`, monstres: r.lot.map(({ px, ...x }) => x), monde: w.id };
-    await store.setDocument('rencontres', null, data);
-    toast(`Rencontre créée : ${r.lot.map((x) => `${x.nombre} ${x.nom}`).join(', ')} (FP éq. ${fpTxt(Math.round(r.eq * 4) / 4)}).`);
-    S.panelTab = 'rencontres'; render();
+    const data = { dossier: w.nom, nom: `${g.lieu || 'Rencontre'} (${nomDiff})`, monstres: r.lot.map(({ px, ...x }) => x), monde: w.id };
+    montrerGroupe(await store.setDocument('rencontres', null, data), w.nom);
+    toast(`Groupe créé : ${r.lot.map((x) => `${x.nombre} ${x.nom}`).join(', ')} (FP éq. ${fpTxt(Math.round(r.eq * 4) / 4)}).`);
+    S.panelTab = 'combat'; render();
   },
   // butin
   genButin() {
@@ -685,6 +826,10 @@ Object.assign(actions, {
 });
 
 Object.assign(changeActions, {
+  renDossier(el) {
+    const d = el.value; S.dossier = d; ouvrir(el.dataset.e);
+    majRencontre(el.dataset.e, (r) => { r.nom = nomGroupe(r); r.dossier = d; });
+  },
   genSet(el) { S.genMonde = S.genMonde || {}; S.genMonde[el.dataset.w] = { ...(S.genMonde[el.dataset.w] || {}), [el.dataset.k]: el.value }; },
   renParch(el) {
     const p = parcheminDe(el.value); if (!p) return toast('Sort introuvable : choisis-le dans la liste.');
@@ -698,5 +843,8 @@ inputActions.monstreFp = (el) => {
   S.monstreFp = l[Number(el.value)]?.fp; render();
   document.querySelector('[data-act-input="monstreFp"]')?.focus();
 };
+brancherCapacites({ groupe: majRencontre });
+
+inputActions.dosQ = (el) => { S.dosQ = el.value; const box = document.getElementById('dosListe'); if (box) box.innerHTML = listeDossiers(); };
 inputActions.catQ = (el) => { S.catQ = el.value; renderGardeFocus(el); };
 inputActions.bestQ = (el) => { S.bestQ = el.value; renderGardeFocus(el); };

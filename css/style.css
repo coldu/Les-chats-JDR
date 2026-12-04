@@ -450,8 +450,6 @@ details.spell.non-prep summary b { color: var(--muted); font-weight: 500; }
 .groupe-card label > span { display: block; margin-bottom: .2rem; }
 .fp-groupe { text-align: center; min-width: 92px; background: var(--bg-2); border: 1px solid #e5b86266; border-radius: 12px; padding: .35rem .5rem; }
 .fp-groupe b { display: block; font-family: var(--font-display); font-size: 1.8rem; color: var(--gold); line-height: 1.1; }
-.ren-grid { display: grid; gap: .9rem; grid-template-columns: 1fr; }
-@container (min-width: 900px) { .ren-grid { grid-template-columns: 1fr 1fr; } }
 .ren-ligne { flex-wrap: wrap; }
 .best { display: grid; gap: 1rem; grid-template-columns: 1fr; }
 @container (min-width: 900px) { .best.with-detail { grid-template-columns: minmax(260px, 360px) 1fr; align-items: start; } .best.with-detail .monstre-detail { margin-top: 1rem; position: sticky; top: 72px; } }
@@ -701,11 +699,8 @@ details.lettre .prewrap { margin-top: .35rem; padding: .6rem .7rem; background: 
 .jet-libre input { flex: 1; min-width: 0; }
 .jet-sheet { text-align: left; }
 .jet-total { font-family: var(--font-display); font-size: 4rem; font-weight: 700; text-align: center; line-height: 1.1; margin: .3rem 0; }
-.jet-total.crit, .jet-val.crit { color: var(--gold); }
-.jet-total.rate, .jet-val.rate { color: var(--bad); }
-.jets-journal { display: flex; flex-direction: column; gap: .5rem; }
-.jet-ligne { display: flex; align-items: center; gap: .6rem; }
-.jet-val { font-family: var(--font-display); font-size: 1.5rem; min-width: 2.5ch; text-align: right; }
+.jet-total.crit { color: var(--gold); }
+.jet-total.rate { color: var(--bad); }
 .appel-init { display: flex; align-items: center; gap: .6rem; justify-content: space-between; margin: .6rem auto 0; width: calc(100% - 2rem); max-width: 640px; padding: .6rem .9rem; border: 1px solid var(--gold); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--gold) 12%, var(--surface)); }
 .ton-tour { display: flex; align-items: center; justify-content: space-between; gap: .6rem; margin: .6rem auto 0; width: calc(100% - 2rem); max-width: 640px; padding: .6rem .9rem; border-radius: var(--radius-sm); border: 1px solid var(--accent); background: color-mix(in srgb, var(--accent) 18%, var(--surface)); font-weight: 600; animation: pulse-tour 1.6s ease-in-out 3; }
 @keyframes pulse-tour { 50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 25%, transparent); } }
@@ -777,3 +772,34 @@ details.lettre .prewrap { margin-top: .35rem; padding: .6rem .7rem; background: 
 .w-120 { width:120px !important; }
 .w-150 { width:150px !important; }
 .wmax-220 { max-width:220px !important; }
+
+/* Sur-groupes et groupes de monstres */
+.dossiers { display: flex; flex-direction: column; gap: .3rem; max-height: 15rem; overflow-y: auto; margin: .5rem 0; }
+.dossier { display: flex; align-items: center; gap: .6rem; width: 100%; text-align: left; padding: .55rem .8rem; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-sm); cursor: pointer; flex: none; }
+.dossier.on { border-color: var(--accent); background: var(--surface-2); font-weight: 600; }
+.rencontre > summary { display: flex; align-items: center; gap: .6rem; }
+.plus-combattant > summary { font-size: .8rem; color: var(--muted); }
+
+/* Capacités des monstres */
+.capacites { display: flex; flex-direction: column; gap: .35rem; margin-top: .5rem; }
+.capacite { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem; }
+.capacite .chips { flex-basis: 100%; }
+.capacite .chip:disabled { opacity: .45; cursor: default; }
+
+details.acc.rencontre { border: 1px solid var(--line); padding-block: 0; }
+
+/* Liste déroulante des sur-groupes */
+.deroulant { position: relative; margin: .4rem 0 .8rem; }
+.deroulant > summary { list-style: none; display: flex; align-items: center; gap: .6rem; cursor: pointer; padding: .65rem .9rem; background: var(--bg-2); border: 1px solid var(--line); border-radius: var(--radius-sm); font-weight: 600; }
+.deroulant > summary::-webkit-details-marker { display: none; }
+.deroulant > summary::after { content: '▾'; color: var(--muted); }
+.deroulant[open] > summary { border-color: var(--accent); }
+.deroulant-panneau { position: absolute; z-index: 20; left: 0; right: 0; top: calc(100% + .3rem); padding: .6rem; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-sm); box-shadow: var(--shadow); }
+.ordre-groupe { display: flex; flex-direction: column; flex: none; }
+.ordre-groupe .mini-edit { padding: 0 .3rem; line-height: 1.1; font-size: .7rem; }
+.ordre-groupe .mini-edit:disabled { opacity: .25; }
+
+/* Battle map */
+.carte-zone { width: 100%; overflow: auto; border-radius: var(--radius-sm); }
+.carte-zone canvas { display: block; cursor: crosshair; touch-action: manipulation; }
+.carte-bloc .btn.on { border-color: var(--gold); color: var(--gold); }

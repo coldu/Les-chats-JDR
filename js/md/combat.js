@@ -1,15 +1,18 @@
 // Panneau MD : suivi de combat (initiative, PV, compteurs, fin et PX) et sa projection pour les joueurs.
 import { store, op } from '../store.js';
 import {
-  etatPV, ETATS, ETATS_RESUMES, fhMaxDe, fhUtiliseRounds, fmtMod, fpEquivalent, fpTxt, fpVal, ligneEchelle, pxDeFp,
-  race, statsDe, urlContenu,
+  etatPV, ETATS, ETATS_RESUMES, fhMaxDe, fhUtiliseRounds, fmtMod, fpVal, ligneEchelle, pxDeFp,
+  race, statsDe, vignette,
 } from '../data.js';
 import {
   actions, barrePV, changeActions, clone, esc, imgRace, modales, modifierPV, monstre, patchRes, render, retourChat, S,
   toast, uid,
 } from '../ui.js';
+import { debutTour, detecterCapacites, disponible } from '../capacites.js';
+import { brancherCarte, carteCombat, creerCarte, placerArrivant, reglagesDefaut, reglagesGroupe } from './carte-ui.js';
+import { brancherCapacites, capacitesCombat, capacitesDe, reglageCapacites } from './capacites-ui.js';
 import { choixGroupe, groupeActif } from './groupe.js';
-import { donnerObjet, mdBloc, pxRencontre } from './preparation.js';
+import { donnerObjet, groupesMonstres, majRencontre, mdBloc } from './preparation.js';
 
 // ── Initiative lancée par les joueurs depuis leur téléphone ──
 // Le MD publie un appel (combatPublic/initiative) ; chaque joueur écrit son résultat dans initiatives/{catId}.
@@ -65,7 +68,6 @@ export function modaleFin() {
   const chats = [...new Set((cb?.combattants || []).filter((k) => k.type === 'chat').map((k) => k.catId))].map((id) => S.cats.find((c) => c.id === id)).filter(Boolean);
   const total = monstres.filter((k) => F.vaincus[k.k]).reduce((a, k) => a + (k.px || 0), 0) + (Number(F.bonus) || 0);
   const part = chats.length ? (F.mode === 'partage' ? Math.floor(total / chats.length) : total) : 0;
-  const r = S.rencontres.find((x) => x.id === cb?.rencontreId);
   return `
     <div class="backdrop" data-act="finAnnule"></div>
     <div class="bsheet fin-sheet" role="dialog" aria-label="Fin du combat">
@@ -78,7 +80,7 @@ export function modaleFin() {
         <label class="small grow col-lab"><span class="muted">Répartition</span><select data-act-change="finMode"><option value="partage" ${F.mode === 'partage' ? 'selected' : ''}>Partagé</option><option value="chacun" ${F.mode === 'chacun' ? 'selected' : ''}>À chacun</option></select></label>
       </div>
       <p class="small m-5-0"><b>${total} PX</b> au total → <b class="gold">${part} XP</b> par Gardien (${chats.map((c) => esc(c.nom || '?')).join(', ') || 'aucun'})</p>
-      ${F.objets.length ? `<div class="section-title"><h3>💰 Butin${r ? ` · ${esc(r.nom || 'Rencontre')}` : ''}</h3><button class="btn sm ghost" data-act="finHasard">🎲 Re-répartir</button></div>
+      ${F.objets.length ? `<div class="section-title"><h3>💰 Butin</h3><button class="btn sm ghost" data-act="finHasard">🎲 Re-répartir</button></div>
       <p class="muted small m-0-4">Réparti au hasard : change le destinataire ou décoche ce qui n'est pas obtenu.</p>
       ${F.objets.map((o, i) => `<div class="row small" style="gap:.5rem;margin:.25rem 0;flex-wrap:nowrap"><input type="checkbox" ${o.ok ? 'checked' : ''} data-act-change="finObjOk" data-i="${i}"><span class="grow">${o.x.cat === 'lettre' ? '📜 ' : o.x.cat === 'quete' ? '🗝 ' : ''}${esc(o.x.nom)}${(o.x.qte || 1) > 1 ? ` ×${o.x.qte}` : ''}</span>
         <select class="mini-select" data-act-change="finObjA" data-i="${i}">${chats.map((c) => `<option value="${c.id}" ${o.a === c.id ? 'selected' : ''}>${esc(c.nom || '?')}</option>`).join('')}</select></div>`).join('')}` : ''}
@@ -129,23 +131,17 @@ export async function saveCombat(cb) {
   try { await store.setDocument('combat', 'actuel', cur); publierCombat(); } catch (e) { console.error(e); toast("Échec de l'enregistrement du combat"); }
 }
 
+// Panneau unique : le combat en cours, puis les groupes préparés (pour lancer ou envoyer des renforts)
 export function panelCombat() {
   const cb = S.combat;
   if (!cb?.actif) {
-    const g = groupeActif();
     return `
-      ${choixGroupe()}
-      <div class="card mt-10">
-        <h3>Nouveau combat</h3>
-        <label class="small" style="display:block;margin-top:.6rem"><span class="muted">Rencontre</span>
-          <select id="combatRen"><option value="">— Aucune (Gardiens seuls, ajoute les adversaires ensuite) —</option>${S.rencontres.map((r) => `<option value="${r.id}" ${S.combatRen === r.id ? 'selected' : ''}>${esc(r.nom || 'Rencontre')} · FP éq. ${fpTxt(fpEquivalent(pxRencontre(r)))}</option>`).join('')}</select></label>
-        <p class="muted small my-6">Gardiens : ${g.cats.map((c) => esc(c.nom || '?')).join(', ') || 'aucun (choisis le groupe au-dessus)'}</p>
-        <button class="btn gold block" data-act="combatStart">🎲 Lancer l'initiative</button>
-      </div>`;
+      ${choixGroupe(true)}
+      <div class="section-title"><h3>👾 Groupes de monstres</h3><button class="btn sm ghost" data-act="combatStart">Combat sans groupe</button></div>
+      ${groupesMonstres(false)}`;
   }
   const ordre = cb.combattants || [];
-  const pxVaincus = ordre.filter((k) => k.type === 'monstre' && k.pv <= 0).reduce((a, k) => a + (k.px || 0), 0);
-  const nbChats = ordre.filter((k) => k.type === 'chat').length || 1;
+  const vaincus = ordre.filter((k) => k.type === 'monstre' && k.pv <= 0);
   return `
     <div class="combat-head card">
       <div><span class="muted small">Round</span><div class="round">${cb.round}</div></div>
@@ -155,53 +151,79 @@ export function panelCombat() {
         <button class="btn gold" data-act="combatNext">Tour suivant ▶</button>
       </div>
     </div>
-    ${blocCompteurs(cb)}
-    <div class="row mt-6 gap-4"><span class="muted small grow">Les joueurs suivent le combat dans l'onglet ⚔ Combat (visible seulement pendant un combat).</span>
-      <a class="btn sm ghost" href="#/combat">📱 Vue joueurs</a>
-      <button class="btn sm ghost" data-act="combatToutVis" data-v="vrai">👁 Tout révéler</button><button class="btn sm ghost" data-act="combatToutVis" data-v="masque">🙈 Tout masquer</button></div>
-    <div class="stack mt-8">${ordre.map((k, i) => {
-      const { pv, max, temp } = pvCombattant(k);
-      const c = k.type === 'chat' ? S.cats.find((x) => x.id === k.catId) : null;
-      const st = c ? statsDe(c) : null;
-      const ko = pv <= 0;
-      return `<div class="card combattant ${i === cb.tour ? 'actif' : ''} ${ko ? 'ko' : ''} ${k.type}">
-        <div class="row nowrap gap-6">
-          <div class="ordre-btns"><button data-act="combatOrdre" data-k="${k.k}" data-v="-1" ${i === 0 ? 'disabled' : ''} title="Passer avant">▲</button><button data-act="combatOrdre" data-k="${k.k}" data-v="1" ${i === ordre.length - 1 ? 'disabled' : ''} title="Passer après">▼</button></div>
-          <input type="number" class="init-in" inputmode="numeric" value="${k.init}" data-act-change="combatInit" data-k="${k.k}" title="Initiative ${k.jet ? `(d20 ${k.jet}${k.jet2 ? ` / ${k.jet2}` : ''} ${fmtMod(k.initBonus)})` : ''}">
-          <img loading="lazy" decoding="async" class="mini-img" src="${k.type === 'chat' ? imgRace(race(c?.race)) : (imgCombat(k) || 'assets/inconnu.svg')}" alt="">
-          <span class="grow">${k.type === 'monstre' ? `<button class="mini-fiche" data-act="ficheMonstre" data-k="${k.k}" title="Fiche du monstre">📖</button> ` : ''}<b>${esc(k.nom)}</b> ${k.type === 'chat' ? `<span class="muted small">${esc(c?.joueur || '')}${c?.ressources?.forme === 'humain' ? ' · 🧍' : ' · 🐈'}</span>` : `<span class="badge muted">FP ${esc(k.fp || '?')}</span>`}<br>
-            <span class="muted small">CA ${c ? st.ca : k.ca}${k.type === 'monstre' && k.atk != null ? ` · att. ${fmtMod(k.atk)}${k.dd != null ? ` · DD ${k.dd}` : ''} · ×${String(k.mult).replace('.', ',')}` : ''}${c ? ` · Perc. ${st.perc}` : ''}</span></span>
-          ${S.confirm === `cbdel-${k.k}` ? `<button class="btn sm danger" data-act="combatRetirer" data-k="${k.k}">Retirer</button>` : `<button class="mini-edit" data-act="combatAskRetirer" data-k="${k.k}" title="Retirer">✕</button>`}
-        </div>
-        <div class="row mt-5 nowrap">
-          <div class="counter compact"><button data-act="combatPv" data-k="${k.k}" data-v="-5">−5</button><button data-act="combatPv" data-k="${k.k}" data-v="-1">−</button>
-            <div class="val">${pv}<small>/${max}</small></div>
-            <button data-act="combatPv" data-k="${k.k}" data-v="1">＋</button><button data-act="combatPv" data-k="${k.k}" data-v="5">+5</button></div>
-          <div class="counter compact tmp" title="PV temporaires (absorbent les dégâts en premier)"><button data-act="combatPvt" data-k="${k.k}" data-v="-1">−</button><div class="val gold">${temp}<small> temp</small></div><button data-act="combatPvt" data-k="${k.k}" data-v="1">＋</button></div>
-          <span class="grow"></span>
-          <select class="mini-select etat-add" data-act-change="combatEtat" data-k="${k.k}"><option value="">＋ état</option>${ETATS.map((x) => `<option>${x}</option>`).join('')}</select>
-        </div>
-        ${barrePV(max, Math.max(0, pv), temp)}
-        ${(k.etats || []).length ? `<div class="chips mt-5">${k.etats.map((x) => `<button class="chip on" data-act="combatEtatDel" data-k="${k.k}" data-v="${esc(x)}" title="${esc(ETATS_RESUMES[x] || '')}">${esc(x)} ✕</button>`).join('')}</div>` : ''}
-        ${k.type === 'monstre' ? visibilite(k) : ''}
-      </div>`;
-    }).join('')}</div>
-    <div class="card mt-10">
-      <h3>Ajouter un combattant</h3>
-      <div class="row nowrap mt-5">
-        <select id="ajMonstre" class="grow"><option value="">PNJ libre…</option>${[...S.bestiaire].sort((a, b) => a.nom.localeCompare(b.nom)).map((m) => `<option value="${m.id}">${esc(m.nom)} (FP ${esc(m.fp)})</option>`).join('')}</select>
+    ${carteCombat(cb)}
+    ${rappelLegendaire(cb)}
+    ${(cb.compteurs || []).length || S.cptForm ? blocCompteurs(cb) : ''}
+    <div class="stack mt-8">${ordre.map((k, i) => carteCombattant(cb, k, i)).join('')}</div>
+    <details class="acc card mt-10"><summary>👾 Renforts : faire entrer un groupe ou un PNJ</summary><div>
+      ${groupesMonstres(true)}
+      <p class="muted small m-10-4">PNJ ou monstre isolé</p>
+      <div class="row nowrap gap-4">
+        <select id="ajMonstre" class="grow" aria-label="Monstre"><option value="">PNJ libre…</option>${[...S.bestiaire].sort((a, b) => a.nom.localeCompare(b.nom)).map((m) => `<option value="${m.id}">${esc(m.nom)} (FP ${esc(m.fp)})</option>`).join('')}</select>
         <input type="text" id="ajFp" placeholder="FP" class="w-70">
       </div>
-      <div class="row nowrap mt-5">
+      <div class="row nowrap gap-4 mt-5">
         <input type="text" id="ajNom" class="grow" placeholder="Nom (PNJ libre)">
         <input type="number" id="ajPv" placeholder="PV" class="w-70"><input type="number" id="ajCa" placeholder="CA" class="w-70"><input type="number" id="ajInit" placeholder="Init" class="w-70">
       </div>
-      <button class="btn sm block mt-6" data-act="combatAjout">＋ Ajouter et lancer son initiative</button>
-    </div>
-    <div class="card mt-10">
-      <p class="small m-0-6">Vaincus : ${ordre.filter((k) => k.type === 'monstre' && k.pv <= 0).length} · PX ${pxVaincus} (${Math.floor(pxVaincus / nbChats)} par Gardien)</p>
+      <button class="btn sm block mt-6" data-act="combatAjout">＋ Ajouter</button>
+    </div></details>
+    <details class="acc card mt-10"><summary>⚙ Options du combat</summary><div class="row gap-4">
+      <button class="btn sm ghost" data-act="combatToutVis" data-v="vrai">👁 Tout révéler</button>
+      <button class="btn sm ghost" data-act="combatToutVis" data-v="masque">🙈 Tout masquer</button>
+      <button class="btn sm ghost" data-act="cptForm" data-v="1">⏳ Ajouter un compteur</button>
+      <a class="btn sm ghost" href="#/combat">📱 Vue joueurs</a>
+    </div></details>
+    <div class="mt-10">
+      <p class="muted small m-0-6">Vaincus : ${vaincus.length} · ${vaincus.reduce((a, k) => a + (k.px || 0), 0)} PX</p>
       ${S.confirm === 'combatFin' ? '<button class="btn danger block" data-act="combatFin">Confirmer la fin du combat</button>' : '<button class="btn block" data-act="combatAskFin">🏁 Fin du combat</button>'}
     </div>`;
+}
+
+// Les actions légendaires se jouent à la fin du tour d'un autre : rappel en haut du combat
+function rappelLegendaire(cb) {
+  const l = (cb.combattants || []).flatMap((k, i) => {
+    if (i === cb.tour || k.type !== 'monstre' || k.pv <= 0) return [];
+    const c = capacitesDe(k).find((x) => x.type === 'legact' && disponible(x));
+    return c ? [`${esc(k.nom)} (${c.max - (c.pris || 0)})`] : [];
+  });
+  return l.length ? `<p class="small gold m-6-0">★ Actions légendaires possibles à la fin du tour en cours : ${l.join(', ')}</p>` : '';
+}
+
+// Une ligne de combattant : l'essentiel visible (PV, état), le reste replié
+export function carteCombattant(cb, k, i) {
+  const ordre = cb.combattants;
+  const { pv, max, temp } = pvCombattant(k);
+  const c = k.type === 'chat' ? S.cats.find((x) => x.id === k.catId) : null;
+  const st = c ? statsDe(c) : null;
+  return `<div class="card combattant ${i === cb.tour ? 'actif' : ''} ${pv <= 0 ? 'ko' : ''} ${k.type}">
+    <div class="row nowrap gap-6">
+      <input type="number" class="init-in" inputmode="numeric" value="${k.init}" data-act-change="combatInit" data-k="${k.k}" aria-label="Initiative" title="Initiative ${k.jet ? `(d20 ${k.jet}${k.jet2 ? ` / ${k.jet2}` : ''} ${fmtMod(k.initBonus)})` : ''}">
+      <img loading="lazy" decoding="async" class="mini-img" src="${k.type === 'chat' ? imgRace(race(c?.race)) : (imgCombat(k) || 'assets/inconnu.svg')}" alt="">
+      <span class="grow">${k.type === 'monstre' ? `<button class="mini-fiche" data-act="ficheMonstre" data-k="${k.k}" title="Fiche du monstre">📖</button> ` : ''}<b>${esc(k.nom)}</b>${temp ? ` <span class="gold small">+${temp} temp</span>` : ''}<br>
+        <span class="muted small">CA ${c ? st.ca : k.ca}${k.type === 'monstre' && k.atk != null ? ` · att. ${fmtMod(k.atk)}${k.dd != null ? ` · DD ${k.dd}` : ''} · ×${String(k.mult).replace('.', ',')}` : ''}${c ? ` · Perc. ${st.perc}${c.ressources?.forme === 'humain' ? ' · 🧍' : ' · 🐈'}` : ''}</span></span>
+    </div>
+    <div class="row mt-5 nowrap">
+      <div class="counter compact"><button data-act="combatPv" data-k="${k.k}" data-v="-5">−5</button><button data-act="combatPv" data-k="${k.k}" data-v="-1">−</button>
+        <div class="val">${pv}<small>/${max}</small></div>
+        <button data-act="combatPv" data-k="${k.k}" data-v="1">＋</button><button data-act="combatPv" data-k="${k.k}" data-v="5">+5</button></div>
+      <span class="grow"></span>
+      <select class="mini-select etat-add" data-act-change="combatEtat" data-k="${k.k}" aria-label="Ajouter un état"><option value="">＋ état</option>${ETATS.map((x) => `<option>${x}</option>`).join('')}</select>
+    </div>
+    ${barrePV(max, Math.max(0, pv), temp)}
+    ${(cb.compteurs || []).filter((x) => x.lieK === k.k).map((x) => `<p class="small m-4-0 ${x.val >= x.max ? 'gold' : ''}">⏳ ${esc(x.nom)} <b>${x.val}/${x.max}</b></p>`).join('')}
+    ${k.type === 'monstre' ? capacitesCombat(k) : ''}
+    ${(k.etats || []).length ? `<div class="chips mt-5">${k.etats.map((x) => `<button class="chip on" data-act="combatEtatDel" data-k="${k.k}" data-v="${esc(x)}" title="${esc(ETATS_RESUMES[x] || '')}">${esc(x)} ✕</button>`).join('')}</div>` : ''}
+    <details class="acc plus-combattant"><summary>Plus : ${esc(k.nom)}</summary><div>
+      <div class="row gap-4">
+        <button class="btn sm ghost" data-act="combatOrdre" data-k="${k.k}" data-v="-1" ${i === 0 ? 'disabled' : ''}>▲ Passer avant</button>
+        <button class="btn sm ghost" data-act="combatOrdre" data-k="${k.k}" data-v="1" ${i === ordre.length - 1 ? 'disabled' : ''}>▼ Passer après</button>
+        <div class="counter compact tmp" title="PV temporaires"><button data-act="combatPvt" data-k="${k.k}" data-v="-1">−</button><div class="val gold">${temp}<small> temp</small></div><button data-act="combatPvt" data-k="${k.k}" data-v="1">＋</button></div>
+        ${S.confirm === `cbdel-${k.k}` ? `<button class="btn sm danger" data-act="combatRetirer" data-k="${k.k}">Confirmer le retrait</button>` : `<button class="btn sm ghost" data-act="combatAskRetirer" data-k="${k.k}">✕ Retirer</button>`}
+      </div>
+      ${k.type === 'monstre' ? `${visibilite(k)}<div class="section-title"><h3>Capacités</h3></div>${reglageCapacites(k, `k:${k.k}`)}` : ''}
+    </div></details>
+  </div>`;
 }
 
 // Ce que voient les joueurs d'un adversaire : vrai nom, ???, ou faux nom ; vraie image ou tache inconnue
@@ -231,16 +253,16 @@ export function projectionCombat() {
   const cb = S.combat;
   if (!cb?.actif) return { actif: false };
   return {
-    actif: true, round: cb.round, tour: cb.tour,
+    actif: true, round: cb.round, tour: cb.tour, carte: cb.carte || null,
     compteurs: (cb.compteurs || []).filter((x) => x.visible).map((x) => ({ nom: x.nom, val: x.val, max: x.max })),
     combattants: cb.combattants.map((k) => {
       if (k.type === 'chat') {
         const c = S.cats.find((x) => x.id === k.catId);
         const e = c ? etatPV(c) : { pv: 0, max: 1, temp: 0, humain: false };
-        return { k: k.k, type: 'chat', catId: k.catId, nom: c?.nom || k.nom, img: c ? imgRace(race(c.race)) : '', pv: e.pv, max: e.max, temp: e.temp, humain: e.humain, etats: k.etats || [] };
+        return { k: k.k, pos: k.pos || null, type: 'chat', catId: k.catId, nom: c?.nom || k.nom, img: c ? imgRace(race(c.race)) : '', pv: e.pv, max: e.max, temp: e.temp, humain: e.humain, etats: k.etats || [] };
       }
       const v = k.vis || {};
-      return { k: k.k, type: 'monstre', nom: nomPublic(k), img: v.img !== 'masque' && imgCombat(k) ? imgCombat(k) : 'assets/inconnu.svg', etat: etatPublic(k.pv, k.pvMax), etats: k.etats || [] };
+      return { k: k.k, pos: k.pos || null, type: 'monstre', nom: nomPublic(k), img: v.img !== 'masque' && imgCombat(k) ? imgCombat(k) : 'assets/inconnu.svg', etat: etatPublic(k.pv, k.pvMax), etats: k.etats || [] };
     }),
   };
 }
@@ -248,7 +270,7 @@ export function projectionCombat() {
 export let dernierePub = '';
 
 // Image d'un adversaire : celle du combat, sinon celle du bestiaire (images ajoutées après le début du combat)
-export const imgCombat = (k) => urlContenu(k.img || (k.mid ? monstre(k.mid)?.img : null), true) || null;
+export const imgCombat = (k) => vignette(k.img || (k.mid ? monstre(k.mid)?.img : null)) || null;
 
 // Compteurs de combat (rituel, horloge…) : jet automatique au tour du combattant lié
 export function jetCompteur(id) {
@@ -256,7 +278,7 @@ export function jetCompteur(id) {
   const jet = 1 + Math.floor(Math.random() * 100); const ok = !x.chance || jet <= x.chance;
   saveCombat((cb) => { const y = (cb.compteurs || []).find((z) => z.id === id); if (y && ok) y.val = Math.min(y.max, y.val + 1); y.dernier = `${jet}${x.chance ? ` / ${x.chance}` : ''} ${ok ? '✓' : '✗'}`; });
   const v = ok ? Math.min(x.max, x.val + 1) : x.val;
-  toast(`${x.nom} : ${x.chance ? `d100 = ${jet} → ` : ''}${ok ? `réussite (${v}/${x.max})` : 'échec'}${ok && v >= x.max ? ' — ⚠ COMPTEUR ATTEINT !' : ''}`);
+  toast(`${x.nom} : ${x.chance ? `d100 = ${jet} → ` : ''}${ok ? `réussite (${v}/${x.max})` : 'échec'}${ok && v >= x.max ? ` — ⚠ COMPTEUR ATTEINT !${x.effet ? ` ${x.effet}` : ''}` : ''}`);
 }
 
 export function lancerCompteurs(k) {
@@ -271,7 +293,7 @@ export function blocCompteurs(cb) {
     <div class="row between"><b class="small">⏳ Compteurs</b>${S.cptForm ? '' : '<button class="btn sm ghost" data-act="cptForm" data-v="1">＋ Compteur</button>'}</div>
     ${l.map((x) => `<div class="cpt ${x.val >= x.max ? 'plein' : ''}">
       <span class="grow"><b>${esc(x.nom)}</b> <span class="muted small">${x.chance ? `${x.chance} %` : 'manuel'}${x.lieK ? ` au tour de ${esc(nomK(x.lieK) || '?')}` : ''}${x.dernier ? ` · dernier jet ${esc(x.dernier)}` : ''}</span>
-        <div class="cpt-cases">${Array.from({ length: x.max }, (_, i) => `<span class="${i < x.val ? 'on' : ''}"></span>`).join('')}</div></span>
+        <div class="cpt-cases">${Array.from({ length: x.max }, (_, i) => `<span class="${i < x.val ? 'on' : ''}"></span>`).join('')}</div>${x.effet ? `<span class="small ${x.val >= x.max ? 'gold' : 'muted'}">Effet : ${esc(x.effet)}</span>` : ''}</span>
       <div class="counter compact"><button data-act="cptStep" data-id="${x.id}" data-v="-1" ${x.val <= 0 ? 'disabled' : ''}>−</button><div class="val">${x.val}<small>/${x.max}</small></div><button data-act="cptStep" data-id="${x.id}" data-v="1" ${x.val >= x.max ? 'disabled' : ''}>＋</button></div>
       ${x.chance ? `<button class="btn sm ghost" data-act="cptJet" data-id="${x.id}" title="Lancer maintenant">🎲</button>` : ''}
       <button class="btn sm ghost ${x.visible ? 'on-lien' : ''}" data-act="cptVis" data-id="${x.id}" title="${x.visible ? 'Visible des joueurs' : 'Caché aux joueurs'}">${x.visible ? '👁' : '🙈'}</button>
@@ -281,6 +303,7 @@ export function blocCompteurs(cb) {
       <label class="small"><span class="muted">Max</span><input id="cptMax" type="number" value="8" class="w-64"></label>
       <label class="small"><span class="muted">Chance %</span><input id="cptChance" type="number" value="0" class="w-72"></label>
       <label class="small" style="flex:1;min-width:140px"><span class="muted">Au tour de</span><select id="cptLie"><option value="">— à la main —</option>${cb.combattants.map((k) => `<option value="${k.k}">${esc(k.nom)}</option>`).join('')}</select></label>
+      <input id="cptEffet" placeholder="Effet quand il est plein (facultatif)" style="flex:1;min-width:200px">
       <button class="btn sm ghost" data-act="cptForm" data-v="0">Annuler</button><button class="btn sm gold" data-act="cptAjout">Ajouter</button></div>` : ''}
   </div>`;
 }
@@ -302,7 +325,7 @@ export function combattantMonstre(m, fp, e, _n, num) {
     k: uid(), type: 'monstre', mid: m.id, nom: num ? `${m.nom} ${num}` : m.nom, fp: l?.fp || m.fp,
     pv: l?.pv ?? m.pv ?? 10, pvMax: l?.pv ?? m.pv ?? 10, ca: l?.ca ?? m.ca ?? 10, atk: l?.atk, dd: l?.dd, mult: l?.mult ?? 1, px: l?.px ?? pxDeFp(fpVal(fp)),
     initBonus: bonus, jet, init: m.type === 'Objet' ? 0 : jet + bonus, etats: [], ...(m.type === 'Objet' ? { objet: true } : {}),
-    img: m.img || null, vis: { nom: m.type === 'Objet' ? 'vrai' : 'masque', faux: '', img: m.img ? 'vraie' : 'masque' },
+    capacites: detecterCapacites(m.bloc), img: m.img || null, vis: { nom: m.type === 'Objet' ? 'vrai' : 'masque', faux: '', img: m.img ? 'vraie' : 'masque' },
   };
 }
 
@@ -332,22 +355,42 @@ export function repartirHasard() {
   F.objets.forEach((o) => { o.a = ids.length ? ids[Math.floor(Math.random() * ids.length)] : null; });
 }
 
+// Monstres d'un groupe préparé, numérotés à la suite de ceux déjà présents
+export function monstresDuGroupe(r, presents = []) {
+  const l = [];
+  for (const x of r?.monstres || []) {
+    const m = monstre(x.mid); if (!m) continue;
+    const n = Number(x.nombre) || 1;
+    const deja = [...presents, ...l].filter((k) => k.mid === m.id).length;
+    for (let i = 1; i <= n; i++) {
+      const k = combattantMonstre(m, x.fp, x.e || 0, n, n > 1 || deja ? deja + i : 0);
+      if (x.capacites) k.capacites = clone(x.capacites);
+      l.push(k);
+    }
+  }
+  return l;
+}
+export const compteursDe = (r, combattants) => (r?.compteurs || []).map((x) => ({ id: uid(), nom: x.nom, val: 0, max: Number(x.max) || 1, chance: Number(x.chance) || 0, lieK: x.lie ? (combattants.find((k) => k.mid === x.lie)?.k || null) : null, visible: !!x.visible, effet: x.effet || '' }));
+// Insère un combattant à sa place d'initiative sans changer le tour en cours
+export function entrer(cb, k) {
+  placerArrivant(cb, k);
+  const actif = cb.combattants[cb.tour]?.k;
+  const pos = cb.combattants.findIndex((y) => y.init < k.init);
+  cb.combattants.splice(pos < 0 ? cb.combattants.length : pos, 0, k);
+  cb.tour = Math.max(0, cb.combattants.findIndex((y) => y.k === actif));
+}
+
 export const trierInit = (l) => l.sort((a, b) => b.init - a.init || (b.initBonus || 0) - (a.initBonus || 0) || (a.type === 'chat' ? -1 : 1));
 
 Object.assign(actions, {
   // ── combat ──
-  combatStart() {
+  combatStart(t) {
     const g = groupeActif();
-    const rid = document.getElementById('combatRen').value;
-    const r = S.rencontres.find((x) => x.id === rid);
-    const l = g.cats.map(combattantChat);
-    (r?.monstres || []).forEach((x) => {
-      const m = monstre(x.mid); if (!m) return;
-      const n = Number(x.nombre) || 1;
-      for (let i = 1; i <= n; i++) l.push(combattantMonstre(m, x.fp, x.e || 0, n, n > 1 ? i : 0));
-    });
+    const r = S.rencontres.find((x) => x.id === t.dataset.e);
+    const rid = r?.id;
+    const l = [...g.cats.map(combattantChat), ...monstresDuGroupe(r)];
     if (!l.length) return toast('Personne à mettre en combat.');
-    S.initModal = { l, rid: rid || null, v: {}, joueur: {}, id: uid() + uid() };
+    S.initModal = { l, rid: rid || null, carte: r ? reglagesGroupe(r) : reglagesDefaut(), v: {}, joueur: {}, id: uid() + uid() };
     ouvrirAppelInit(S.initModal);
     render();
   },
@@ -364,12 +407,14 @@ Object.assign(actions, {
     M.l.forEach((k) => { if (k.type === 'chat') { const v = M.v[k.k]; if (v != null && v !== '') { k.init = Number(v); k.jet = null; k.jet2 = null; } } });
     trierInit(M.l);
     const ren = S.rencontres.find((x) => x.id === M.rid);
-    const compteurs = (ren?.compteurs || []).map((x) => ({ id: uid(), nom: x.nom, val: 0, max: Number(x.max) || 1, chance: Number(x.chance) || 0, lieK: x.lie ? (M.l.find((k) => k.mid === x.lie)?.k || null) : null, visible: false }));
-    saveCombat((cb) => Object.assign(cb, { actif: true, round: 1, tour: 0, combattants: M.l, rencontreId: M.rid, debut: Date.now(), compteurs }));
+    const compteurs = compteursDe(ren, M.l);
+    const carte = creerCarte(M.l, M.carte);
+    saveCombat((cb) => Object.assign(cb, { actif: true, round: 1, tour: 0, carte, combattants: M.l, rencontreId: M.rid || null, groupes: M.rid ? [M.rid] : [], debut: Date.now(), compteurs }));
     toast('Le combat commence !');
     if (compteurs.length) setTimeout(() => lancerCompteurs(M.l[0]?.k), 300);
   },
   combatNext() {
+    let messages = [];
     saveCombat((cb) => {
       const n = cb.combattants.length; if (!n) return;
       for (let s = 0; s < n; s++) {
@@ -378,7 +423,14 @@ Object.assign(actions, {
         const k = cb.combattants[cb.tour];
         if (!(k.type === 'monstre' && (k.pv <= 0 || k.objet))) break; // on saute les adversaires à terre et les objets (bougies…)
       }
+      const k = cb.combattants[cb.tour];
+      if (k.type === 'monstre') {
+        const t = debutTour(capacitesDe(k));
+        k.capacites = t.capacites;
+        messages = t.messages.map((m) => `${k.nom} · ${m}`);
+      }
     });
+    if (messages.length) toast(messages.join(' · '));
     setTimeout(() => lancerCompteurs(S.combat?.combattants?.[S.combat.tour]?.k), 50);
   },
   cptAjout() {
@@ -386,7 +438,8 @@ Object.assign(actions, {
     const max = Number(document.getElementById('cptMax')?.value) || 4;
     const chance = Math.max(0, Math.min(100, Number(document.getElementById('cptChance')?.value) || 0));
     const lieK = document.getElementById('cptLie')?.value || null;
-    saveCombat((cb) => { cb.compteurs = [...(cb.compteurs || []), { id: uid(), nom, val: 0, max, chance, lieK, visible: false }]; });
+    const effet = document.getElementById('cptEffet')?.value.trim() || '';
+    saveCombat((cb) => { cb.compteurs = [...(cb.compteurs || []), { id: uid(), nom, val: 0, max, chance, lieK, effet, visible: false }]; });
     S.cptForm = false;
   },
   cptForm(t) { S.cptForm = t.dataset.v === '1'; render(); },
@@ -427,7 +480,7 @@ Object.assign(actions, {
       const bonus = Number(g('ajInit').value) || 0; const jet = d20(); const pv = Number(g('ajPv').value) || 10;
       k = { k: uid(), type: 'monstre', nom, pv, pvMax: pv, ca: Number(g('ajCa').value) || 10, initBonus: bonus, jet, init: jet + bonus, etats: [], px: 0, img: null, vis: { nom: 'vrai', faux: '', img: 'masque' } };
     }
-    saveCombat((cb) => { const actif = cb.combattants[cb.tour]?.k; const pos = cb.combattants.findIndex((y) => y.init < k.init); cb.combattants.splice(pos < 0 ? cb.combattants.length : pos, 0, k); cb.tour = Math.max(0, cb.combattants.findIndex((y) => y.k === actif)); });
+    saveCombat((cb) => entrer(cb, k));
     toast(`${k.nom} entre en combat (initiative ${k.init}).`);
   },
   combatVis(t) { saveCombat((cb) => { const x = cb.combattants.find((y) => y.k === t.dataset.k); x.vis = { nom: 'vrai', faux: '', img: 'vraie', ...(x.vis || {}) }; x.vis[t.dataset.f] = t.dataset.v; }); },
@@ -444,11 +497,23 @@ Object.assign(actions, {
       cb.tour = cb.round === 1 && cb.tour === 0 ? 0 : Math.max(0, l.findIndex((y) => y.k === actif));
     });
   },
+  // Renforts : les monstres (et compteurs) d'un autre groupe entrent dans le combat en cours
+  combatRenfort(t) {
+    const r = S.rencontres.find((x) => x.id === t.dataset.e); if (!r) return;
+    const nouveaux = monstresDuGroupe(r, S.combat?.combattants || []);
+    if (!nouveaux.length) return toast('Ce groupe est vide.');
+    saveCombat((cb) => {
+      for (const k of nouveaux) entrer(cb, k);
+      cb.compteurs = [...(cb.compteurs || []), ...compteursDe(r, nouveaux)];
+      cb.groupes = [...new Set([...(cb.groupes || [cb.rencontreId]), r.id])].filter(Boolean);
+    });
+    toast(`${r.nom || 'Groupe'} entre en combat (${nouveaux.length}).`);
+  },
   combatAskFin() {
     const cb = S.combat; if (!cb) return;
     const vaincus = {}; cb.combattants.filter((k) => k.type === 'monstre').forEach((k) => { vaincus[k.k] = k.pv <= 0; });
-    const r = S.rencontres.find((x) => x.id === cb.rencontreId);
-    S.finModal = { vaincus, mode: 'partage', bonus: 0, objets: (r?.butin || []).map((x) => ({ x, ok: true, a: null })) };
+    const objets = (cb.groupes || [cb.rencontreId]).flatMap((id) => S.rencontres.find((x) => x.id === id)?.butin || []);
+    S.finModal = { vaincus, mode: 'partage', bonus: 0, objets: objets.map((x) => ({ x, ok: true, a: null })) };
     repartirHasard(); render();
   },
   finAnnule() { S.finModal = null; render(); },
@@ -478,6 +543,9 @@ Object.assign(changeActions, {
   combatInit(el) { const v = Number(el.value); saveCombat((cb) => { const actif = cb.combattants[cb.tour]?.k; const x = cb.combattants.find((y) => y.k === el.dataset.k); if (x) x.init = v; trierInit(cb.combattants); cb.tour = Math.max(0, cb.combattants.findIndex((y) => y.k === actif)); }); },
   combatEtat(el) { if (!el.value) return; const v = el.value; saveCombat((cb) => { const x = cb.combattants.find((y) => y.k === el.dataset.k); x.etats = [...new Set([...(x.etats || []), v])]; }); },
 });
+
+brancherCapacites({ combat: saveCombat });
+brancherCarte({ sauver: saveCombat, pv: pvCombattant, image: imgCombat, groupe: majRencontre, joueurs: () => groupeActif().cats });
 
 modales.push(
   () => (S.initModal ? modaleInit() : ''),

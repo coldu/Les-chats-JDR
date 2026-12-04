@@ -6,9 +6,6 @@
 # Illustrations des races et des monstres
 /assets/races/
 /assets/monstres/
-# Copie publiée sous un chemin secret (outils/contenu.py) et sa clé
-/contenu/
-/outils/.cle-contenu
 
 # ── Données personnelles ──
 # Adresses du MD : copier js/config.exemple.js en js/config.js
