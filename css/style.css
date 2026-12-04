@@ -491,6 +491,8 @@ input.init-in { width: 58px; min-height: 44px; text-align: center; font-weight: 
 input.faux-in { width: 170px; min-height: 32px; padding: .2rem .5rem; font-size: .85rem; }
 .vis-apercu { display: inline-flex; align-items: center; gap: .35rem; font-size: .8rem; color: var(--muted); margin-left: auto; }
 .vis-apercu img { width: 24px; height: 24px; border-radius: 6px; object-fit: cover; }
+.vis-row.vis-cache { border-top-style: dotted; }
+.vis-row.vis-cache .seg button.on { color: var(--warn, #e0a040); }
 .cbt-portrait { width: 52px; height: 52px; flex: none; border-radius: 12px; object-fit: cover; object-position: top; border: 1px solid var(--line); background: var(--bg-2); }
 .cbt-init { min-width: 2.2rem; text-align: center; font-family: var(--font-display); font-size: 1.5rem; font-weight: 700; color: var(--muted); }
 .combattant.moi { border-color: var(--accent); box-shadow: 0 0 0 2px #6f9bff33; }
@@ -819,3 +821,26 @@ details.acc.rencontre { border: 1px solid var(--line); padding-block: 0; }
 }
 .carte-outils .carte-cercle-opts[hidden], .carte-outils .carte-relief-opts[hidden] { display: none; }
 @media (max-width: 600px) { .carte-outils > .droite { display: none; } }
+
+/* Combats d'un groupe : onglets, puis la fiche du combat choisi */
+.combats-sel { display: flex; gap: .4rem; overflow-x: auto; margin: .2rem 0 .6rem; padding-bottom: .25rem; }
+.combat-onglet { flex: none; display: flex; flex-direction: column; align-items: flex-start; gap: .05rem; min-width: 7.5rem; max-width: 14rem; padding: .45rem .8rem; background: var(--bg-2); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius-sm); cursor: pointer; text-align: left; }
+.combat-onglet b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.combat-onglet.on { background: var(--surface-2); border-color: var(--gold); }
+.combat-onglet.on b { color: var(--gold); }
+.combat-onglet.nouveau { justify-content: center; align-items: center; color: var(--muted); border-style: dashed; min-width: 0; }
+.rencontre-fiche { border: 1px solid var(--line); }
+.rencontre-tete { align-items: center; }
+.rencontre-nom { font-size: 1.05rem; }
+
+/* Camps : alliés en vert, neutres en gris (les ennemis gardent le rouge, les Gardiens le bleu) */
+:root { --allie: #4cc38a; --neutre: #9aa1ad; }
+.combattant.camp-allies { border-left-color: var(--allie); }
+.combattant.camp-neutres { border-left-color: var(--neutre); }
+.badge.camp-allie { color: var(--allie); border-color: #4cc38a55; background: #4cc38a14; }
+.badge.camp-neutre { color: var(--neutre); border-color: #9aa1ad55; background: #9aa1ad14; }
+.seg-camp button.on.camp-ennemi { color: var(--bad); }
+.seg-camp button.on.camp-allie { color: var(--allie); }
+.seg-camp button.on.camp-neutre { color: var(--neutre); }
+.ren-ligne.camp-allie { border-left: 3px solid var(--allie); padding-left: .5rem; }
+.ren-ligne.camp-neutre { border-left: 3px solid var(--neutre); padding-left: .5rem; }

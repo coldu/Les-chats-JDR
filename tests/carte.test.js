@@ -1,7 +1,7 @@
 // Battle map : génération cohérente (tout est accessible), déterminisme, placement des combattants.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { caseDeBord, cheminValide, coutNiveau, vitessesDuTexte, coutChemin, distanceCases, enMetres, prolongerChemin, resteMetres, zoneDeplacement, zoneRestante, DISPOSITIONS, genererCarte, placer, retoucherCarte, tailleSuggeree, THEMES } from '../js/carte.js';
+import { campJeton, chute, couche, coucheEnMode, coucheTrajet, distance3D, heurt, hostiles, volApres, caseDeBord, cheminValide, coutNiveau, vitessesDuTexte, coutChemin, distanceCases, enMetres, prolongerChemin, resteMetres, zoneDeplacement, zoneRestante, DISPOSITIONS, genererCarte, placer, retoucherCarte, tailleSuggeree, THEMES } from '../js/carte.js';
 
 // Toutes les cases libres sont reliées entre elles (pas d'îlot inaccessible)
 function connexe(carte) {
@@ -210,4 +210,61 @@ test('relief : escalader coûte, escaliers et vol non ; génération et retouche
     if (f.some((k) => k.h)) assert.ok(f.some((k) => k.rampe), `${theme} ${g} : des accès`);
     for (const k of f) if (k.porte !== undefined) assert.ok(!k.h, `${theme} : porte au sol`);
   }
+});
+
+test('camps : alliés avec les joueurs, neutres sans blocage', () => {
+  assert.equal(campJeton({ type: 'chat' }), 'joueurs');
+  assert.equal(campJeton({ type: 'monstre' }), 'ennemis');
+  assert.equal(campJeton({ type: 'monstre', camp: 'allie' }), 'allies');
+  assert.equal(campJeton({ type: 'monstre', camp: 'neutre' }), 'neutres');
+  assert.ok(hostiles('joueurs', 'ennemis'));
+  assert.ok(hostiles('ennemis', 'allies'));
+  assert.ok(!hostiles('joueurs', 'allies'));
+  assert.ok(!hostiles('neutres', 'ennemis'));
+  assert.ok(!hostiles('joueurs', 'neutres'));
+});
+
+test('placer : alliés du côté des joueurs, neutres placés sur des cases distinctes', () => {
+  const carte = genererCarte({ theme: 'donjon', w: 28, h: 21, graine: 3, n: 8 });
+  const eq = [
+    { k: 'j1', camp: 'joueurs' }, { k: 'j2', camp: 'joueurs' }, { k: 'a1', camp: 'allies' },
+    { k: 'e1', camp: 'ennemis' }, { k: 'e2', camp: 'ennemis' }, { k: 'n1', camp: 'neutres' }, { k: 'n2', camp: 'neutres' },
+  ];
+  const pos = placer(carte, eq, 'face', 5);
+  assert.equal(Object.keys(pos).length, eq.length);
+  assert.equal(new Set(Object.values(pos).map((p) => `${p.x},${p.y}`)).size, eq.length);
+  const moyX = (l) => l.reduce((s, k) => s + pos[k].x, 0) / l.length;
+  assert.ok(pos.a1.x < moyX(['e1', 'e2']), 'allié du côté des joueurs');
+});
+
+test('volApres : un trajet fini en vol laisse en l\'air, sans trajet rien ne change', () => {
+  assert.equal(volApres([{ x: 0, y: 0 }, { x: 1, y: 0, m: 'vol' }]), true);
+  assert.equal(volApres([{ x: 0, y: 0, m: 'vol' }, { x: 1, y: 0 }], true), false);
+  assert.equal(volApres([{ x: 0, y: 0 }], true), true);
+  assert.equal(volApres(null, false), false);
+});
+
+test('couches : sol et altitudes séparés', () => {
+  assert.equal(couche({}), 0);
+  assert.equal(couche({ vol: true }), 1);
+  assert.equal(couche({ vol: true, alt: 3 }), 3);
+  assert.equal(coucheEnMode({}, 'vol'), 1);
+  assert.equal(coucheEnMode({ vol: true, alt: 2 }, 'vol'), 2);
+  assert.equal(coucheEnMode({ vol: true, alt: 2 }, 'marche'), 0);
+  assert.equal(coucheTrajet({}, [{ x: 0, y: 0 }, { x: 1, y: 0, m: 'vol' }]), 1);
+  assert.equal(coucheTrajet({}, [{ x: 0, y: 0 }, { x: 1, y: 0 }]), 0);
+});
+
+test('heurt : premier pas sur une présence invisible', () => {
+  const ch = [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 2, y: 0 }, { x: 3, y: 0 }];
+  assert.equal(heurt(ch, [{ x: 2, y: 0 }]), 2);
+  assert.equal(heurt(ch, [{ x: 0, y: 0 }]), -1, 'la case de départ ne compte pas');
+  assert.equal(heurt(ch, []), -1);
+});
+
+test('distance3D et chute', () => {
+  assert.deepEqual(distance3D({ x: 0, y: 0 }, { x: 1, y: 0 }, 0, 6), { metres: 6, horizontal: 1.5, vertical: 6 });
+  assert.equal(distance3D({ x: 0, y: 0 }, { x: 4, y: 0 }, 0, 3).metres, 6);
+  assert.deepEqual(chute(2), { metres: 6, des: 2 });
+  assert.equal(chute(30).des, 20);
 });

@@ -1,6 +1,6 @@
 // Battle map : dessin sur canvas. Les tuiles (noir sur blanc) sont teintées selon le thème, puis un grain
 // de papier et un vignettage donnent l'ambiance (« shader » en 2D). Une case = 1,5 m.
-import { aleatoire, distanceCases, enMetres, genererCarte, METRES_PAR_CASE, METRES_PAR_NIVEAU, retoucherCarte, THEMES, VITESSE_MOYENNE } from './carte.js';
+import { aleatoire, distance3D, distanceCases, enMetres, genererCarte, METRES_PAR_CASE, METRES_PAR_NIVEAU, retoucherCarte, THEMES, VITESSE_MOYENNE } from './carte.js';
 
 export const PALETTES = {
   donjon: { chemin: '#ddd3bf', fond: '#cdc3ae', clair: '#e3dbca', encre: '#2a2330', plein: '#3b3442', eau: '#8fa7b5' },
@@ -141,10 +141,12 @@ function dessinerTuile(ctx, src, x, y, t, rot) {
 
 /**
  * Dessine la carte et les jetons.
- * jetons : [{ k, x, y, img, camp: 'joueurs'|'ennemis', actif, ko, sel, lettre }]
+ * jetons : [{ k, x, y, img, camp: 'joueurs'|'allies'|'neutres'|'ennemis', actif, ko, sel, lettre }]
  * Renvoie la taille d'une case en pixels (pour convertir un clic en case).
  */
 // extra : { zone: Map « x,y » → cases (déplacement), depart: {x,y}, rayon: cases, mesure: { a, b } }
+// Fond et contour des jetons par camp : bleu Gardiens, vert alliés, gris neutres, rouge ennemis
+export const COULEURS_CAMPS = { joueurs: ['#dfe8ff', '#3f6fe0'], allies: ['#dcf3e3', '#27ae60'], neutres: ['#e6e7ea', '#8a8f99'], ennemis: ['#f4dede', '#c0392b'] };
 export function dessinerCarte(canvas, carte, jetons = [], redessiner = null, extra = {}) {
   aRedessiner = redessiner;
   const pal = PALETTES[carte.theme] || PALETTES.donjon;
@@ -240,28 +242,40 @@ export function dessinerCarte(canvas, carte, jetons = [], redessiner = null, ext
   for (const j of jetons) {
     const cx = j.x * t + t / 2; const cy = j.y * t + t / 2; const rayon = t * 0.42;
     ctx.save();
-    if (j.ko) ctx.globalAlpha = 0.45;
+    if (j.ko || j.cache) ctx.globalAlpha = 0.45;
     ctx.beginPath(); ctx.arc(cx, cy, rayon, 0, Math.PI * 2); ctx.closePath();
-    ctx.fillStyle = j.camp === 'joueurs' ? '#dfe8ff' : '#f4dede'; ctx.fill();
+    ctx.fillStyle = (COULEURS_CAMPS[j.camp] || COULEURS_CAMPS.ennemis)[0]; ctx.fill();
     const im = j.img && image(j.img);
     if (im) { ctx.save(); ctx.clip(); const s = rayon * 2; const ratio = im.naturalWidth / im.naturalHeight; ctx.drawImage(im, cx - (s * Math.max(1, ratio)) / 2, cy - rayon, s * Math.max(1, ratio), s / Math.min(1, ratio)); ctx.restore(); }
     else { ctx.fillStyle = '#222'; ctx.font = `700 ${Math.round(t * 0.38)}px Inter, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(j.lettre || '?', cx, cy + 1); }
     ctx.lineWidth = j.actif ? Math.max(3, t / 9) : Math.max(2, t / 16);
-    ctx.strokeStyle = j.actif ? '#e5b862' : j.camp === 'joueurs' ? '#3f6fe0' : '#c0392b';
-    ctx.beginPath(); ctx.arc(cx, cy, rayon, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = j.actif ? '#e5b862' : (COULEURS_CAMPS[j.camp] || COULEURS_CAMPS.ennemis)[1];
+    if (j.cache) ctx.setLineDash([4, 3]); // invisible pour les joueurs (vue du MD)
+    ctx.beginPath(); ctx.arc(cx, cy, rayon, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
     if (j.sel) { ctx.setLineDash([4, 3]); ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(cx, cy, rayon + 4, 0, Math.PI * 2); ctx.stroke(); }
     if (j.ko) { ctx.strokeStyle = '#000'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(cx - rayon * 0.6, cy - rayon * 0.6); ctx.lineTo(cx + rayon * 0.6, cy + rayon * 0.6); ctx.moveTo(cx + rayon * 0.6, cy - rayon * 0.6); ctx.lineTo(cx - rayon * 0.6, cy + rayon * 0.6); ctx.stroke(); }
     if (j.etats?.length) iconesEtats(ctx, j.etats, cx, cy, rayon, t);
+    const marques = [j.cache && '👻'].filter(Boolean);
+    if (marques.length) pastilles(ctx, marques, cx, cy, rayon, t, -1);
     const hj = carte.cases[j.y]?.[j.x]?.h;
-    if (hj) { // hauteur du combattant
-      const txt = `${hj > 0 ? '▲' : '▼'}${Math.abs(hj) * METRES_PAR_NIVEAU} m`;
+    if (hj || j.vol) { // hauteur du combattant : relief de sa case, altitude s'il vole
+      const txt = [j.vol && `🕊${Math.max(1, Number(j.alt) || 1) * METRES_PAR_NIVEAU} m`, hj && `${hj > 0 ? '▲' : '▼'}${Math.abs(hj) * METRES_PAR_NIVEAU} m`].filter(Boolean).join(' ');
       ctx.save(); ctx.globalAlpha = 1; ctx.font = `700 ${Math.max(9, Math.round(t * 0.24))}px Inter, sans-serif`; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
       const l = ctx.measureText(txt).width + 6; const hx = cx - rayon - 2; const hy = cy + rayon + 4; const hh = Math.max(11, t * 0.3);
-      ctx.fillStyle = hj > 0 ? '#f5e6b8' : '#3a2a1a'; ctx.fillRect(hx, hy - hh, l, hh);
-      ctx.fillStyle = hj > 0 ? '#3a2a1a' : '#f5e6b8'; ctx.fillText(txt, hx + 3, hy - 1); ctx.restore();
+      const clair = j.vol || hj > 0;
+      ctx.fillStyle = j.vol ? '#dff1fb' : clair ? '#f5e6b8' : '#3a2a1a'; ctx.fillRect(hx, hy - hh, l, hh);
+      ctx.fillStyle = clair ? '#3a2a1a' : '#f5e6b8'; ctx.fillText(txt, hx + 3, hy - 1); ctx.restore();
     }
     if (j.num) { ctx.fillStyle = '#111'; ctx.font = `700 ${Math.round(t * 0.26)}px Inter, sans-serif`; ctx.textAlign = 'right'; ctx.textBaseline = 'bottom'; ctx.lineWidth = 3; ctx.strokeStyle = '#fff'; ctx.strokeText(j.num, cx + rayon + 2, cy + rayon + 3); ctx.fillText(j.num, cx + rayon + 2, cy + rayon + 3); }
     ctx.restore();
+  }
+  // Présences devinées : un Gardien a heurté quelque chose d'invisible sur cette case (jusqu'à la fin du round)
+  for (const p of extra.traces || []) {
+    const px = p.x * t + t / 2; const py = p.y * t + t / 2;
+    ctx.save(); ctx.globalAlpha = 0.9; ctx.setLineDash([3, 3]); ctx.strokeStyle = '#5a4fcf'; ctx.lineWidth = 2;
+    ctx.fillStyle = 'rgba(120,110,230,0.25)'; ctx.beginPath(); ctx.arc(px, py, t * 0.4, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.setLineDash([]); ctx.fillStyle = '#2a2470'; ctx.font = `700 ${Math.round(t * 0.42)}px Inter, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('?', px, py + 1); ctx.restore();
   }
   // Portée de déplacement : seules les cases atteignables sont colorées ; rappel au-dessus de la case de départ
   if (extra.depart && extra.rayon != null) {
@@ -279,7 +293,13 @@ export function dessinerCarte(canvas, carte, jetons = [], redessiner = null, ext
     ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke(); ctx.setLineDash([]);
     for (const [x, y] of [[ax, ay], [bx, by]]) { ctx.beginPath(); ctx.arc(x, y, 5, 0, Math.PI * 2); ctx.fillStyle = '#e5b862'; ctx.fill(); }
     const d = distanceCases(a, b);
-    etiquette(ctx, `${enMetres(d)} · ${d} case${d > 1 ? 's' : ''}`, (ax + bx) / 2, (ay + by) / 2 - 8, t);
+    // Hauteurs : relief de la case, plus l'altitude d'un jeton en vol qui s'y trouve
+    const haut = (p) => (carte.cases[p.y]?.[p.x]?.h || 0) * METRES_PAR_NIVEAU + ((j) => (j?.vol ? Math.max(1, Number(j.alt) || 1) * METRES_PAR_NIVEAU : 0))(jetons.find((j) => j.x === p.x && j.y === p.y));
+    const d3 = distance3D(a, b, haut(a), haut(b));
+    const m = (v) => `${String(Math.round(v * 10) / 10).replace('.', ',')} m`;
+    const deuxJetons = jetons.some((j) => j.x === a.x && j.y === a.y) && jetons.some((j) => j.x === b.x && j.y === b.y) && d > 0;
+    const allonge = deuxJetons && d3.horizontal <= METRES_PAR_CASE && d3.metres > METRES_PAR_CASE ? ' · hors d\'allonge (1,5 m)' : '';
+    etiquette(ctx, d3.vertical ? `${m(d3.metres)} (↔ ${m(d3.horizontal)} · ↕ ${m(d3.vertical)})${allonge}` : `${enMetres(d)} · ${d} case${d > 1 ? 's' : ''}`, (ax + bx) / 2, (ay + by) / 2 - 8, t);
     ctx.restore();
   }
 
@@ -303,13 +323,14 @@ export const ICONES_ETATS = {
   'À terre': '🛌', Agrippé: '✊', Assourdi: '🔇', Aveuglé: '🙈', Charmé: '💘', Effrayé: '😱', Empoisonné: '🤢', Entravé: '⛓',
   'Étourdi': '💫', "Incapable d'agir": '⛔', Inconscient: '💤', Invisible: '👻', Paralysé: '🧊', 'Pétrifié': '🗿', Concentration: '🎯',
 };
-function iconesEtats(ctx, etats, cx, cy, rayon, t) {
-  const l = etats.map((e) => ICONES_ETATS[e] || '❗');
+function iconesEtats(ctx, etats, cx, cy, rayon, t) { pastilles(ctx, etats.map((e) => ICONES_ETATS[e] || '❗'), cx, cy, rayon, t, 1); }
+// Petites pastilles en haut du jeton : à droite les états, à gauche invisible (MD) et en vol
+function pastilles(ctx, l, cx, cy, rayon, t, cote) {
   const vus = l.length > 3 ? [...l.slice(0, 2), `+${l.length - 2}`] : l;
   const s = Math.max(10, Math.round(t * 0.34));
   ctx.save(); ctx.globalAlpha = 1; ctx.font = `${s}px "Noto Color Emoji", "Apple Color Emoji", "Segoe UI Emoji", sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   vus.forEach((ic, i) => {
-    const x = cx + rayon * 0.9 - i * (s + 1); const y = cy - rayon * 0.9;
+    const x = cx + cote * (rayon * 0.9 - i * (s + 1)); const y = cy - rayon * 0.9;
     ctx.fillStyle = 'rgba(255,255,255,0.92)'; ctx.beginPath(); ctx.arc(x, y, s * 0.62, 0, Math.PI * 2); ctx.fill();
     ctx.strokeStyle = 'rgba(0,0,0,0.35)'; ctx.lineWidth = 1; ctx.stroke();
     ctx.fillStyle = '#222'; if (ic.startsWith('+')) ctx.font = `700 ${Math.round(s * 0.7)}px Inter, sans-serif`;

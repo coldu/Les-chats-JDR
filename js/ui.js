@@ -225,7 +225,7 @@ export const monstre = (mid) => S.bestiaire.find((m) => m.id === mid);
 
 // Champ « quel sort ? » des parchemins (liste de tous les sorts)
 export const champParchemin = (attrs, val = '') => `<input type="text" class="parch-in" list="listeSortsParch" value="${esc(val)}" placeholder="📜 Quel sort ? (cherche un nom)" autocomplete="off" ${attrs}>
-  <datalist id="listeSortsParch">${SORTS.map((y) => `<option value="${esc(y.nom)}">${y.niv ? `Niv. ${y.niv}` : 'Mineur'} · ${esc(y.ecole)}</option>`).join('')}</datalist>`;
+  <datalist id="listeSortsParch">${SORTS.map((y) => `<option value="${esc(y.nom)}" label="${esc(y.nom)} · ${y.niv ? `Niv. ${y.niv}` : 'Mineur'} · ${esc(y.ecole)}"></option>`).join('')}</datalist>`;
 
 export function detailParchemin(x) {
   const y = sortDuParchemin(x); if (!y) return '';

@@ -572,8 +572,39 @@ export function retoucherCarte(carte, terrain = [], niveaux = {}, rampes = []) {
   return { ...carte, cases };
 }
 
+// ── Camps : les Gardiens (joueurs), leurs alliés, les neutres et les ennemis ──
+// Un adversaire du bestiaire ou un PNJ porte camp: 'ennemi' (défaut) | 'allie' | 'neutre'
+export const CAMPS = { ennemi: 'Ennemi', allie: 'Allié', neutre: 'Neutre' };
+export const campJeton = (k) => (k.type === 'chat' ? 'joueurs' : k.camp === 'allie' ? 'allies' : k.camp === 'neutre' ? 'neutres' : 'ennemis');
+// Deux camps se bloquent le passage s'ils sont hostiles : ennemis contre Gardiens et alliés ; les neutres ne bloquent personne
+// Petit badge HTML pour un allié ou un neutre (rien pour un ennemi ou un Gardien)
+export const badgeCamp = (k) => (k.type !== 'monstre' ? '' : k.camp === 'allie' ? ' <span class="badge camp-allie">allié</span>' : k.camp === 'neutre' ? ' <span class="badge camp-neutre">neutre</span>' : '');
+// En vol : posé par le MD, ou selon le dernier pas du trajet (un trajet terminé en vol laisse le combattant en l'air)
+export const volApres = (chemin, avant = false) => (chemin?.length > 1 ? chemin.at(-1).m === 'vol' : !!avant);
+// Couches : 0 au sol, sinon l'altitude en crans de 3 m (1 = 3 m). Le sol et l'air ne se bloquent pas.
+export const couche = (j) => (j.vol ? Math.max(1, Number(j.alt) || 1) : 0);
+// Couche d'un combattant qui se déplace dans ce mode (en décollant, il monte au premier cran)
+export const coucheEnMode = (j, mode) => (mode === 'vol' ? Math.max(1, j.vol ? Number(j.alt) || 1 : 1) : 0);
+// Couche d'un trajet : en l'air dès qu'un pas se fait en vol
+export const coucheTrajet = (j, chemin) => coucheEnMode(j, (chemin || []).some((p) => p.m === 'vol') ? 'vol' : 'marche');
+// Premier pas d'un trajet qui entre sur une case occupée par une présence invisible (index), -1 sinon
+export function heurt(chemin, presences = []) {
+  const l = new Set(presences.map((p) => `${p.x},${p.y}`));
+  for (let i = 1; i < (chemin || []).length; i++) if (l.has(`${chemin[i].x},${chemin[i].y}`)) return i;
+  return -1;
+}
+// Distance entre deux points en tenant compte de la hauteur (en mètres) : la plus grande des deux, comme sur la grille
+export function distance3D(a, b, ha = 0, hb = 0) {
+  const horizontal = distanceCases(a, b) * METRES_PAR_CASE; const vertical = Math.abs(ha - hb);
+  return { metres: Math.max(horizontal, vertical), horizontal, vertical };
+}
+// Chute : une créature en vol tombe si elle est à terre ou si sa vitesse tombe à 0 ; 1d6 par 3 m (20d6 au plus)
+export const ETATS_CHUTE = ['À terre', 'Agrippé', 'Entravé', 'Étourdi', 'Inconscient', 'Paralysé', 'Pétrifié'];
+export const chute = (alt) => { const metres = Math.max(1, Number(alt) || 1) * METRES_PAR_NIVEAU; return { metres, des: Math.min(20, Math.floor(metres / 3)) }; };
+export const hostiles = (a, b) => a !== 'neutres' && b !== 'neutres' && (a === 'ennemis') !== (b === 'ennemis');
+
 // ── Placement des combattants selon la disposition ──
-// equipes : liste de { k, camp: 'joueurs' | 'ennemis' } ; renvoie { [k]: { x, y } } sur des cases libres et distinctes
+// equipes : liste de { k, camp: 'joueurs' | 'allies' | 'neutres' | 'ennemis' } (alliés avec les joueurs, neutres au milieu) ; renvoie { [k]: { x, y } } sur des cases libres et distinctes
 export function placer(carte, equipes, disposition = 'face', graine = 1) {
   const r = aleatoire(graine + 7);
   const { w, h, cases } = carte;
@@ -591,7 +622,9 @@ export function placer(carte, equipes, disposition = 'face', graine = 1) {
     return best;
   };
   const anneau = (i, nb, rayon) => { const a = (i / Math.max(1, nb)) * Math.PI * 2 + r() * 0.3; return [cx + Math.cos(a) * rayon * (w / h), cy + Math.sin(a) * rayon]; };
-  const joueurs = equipes.filter((e) => e.camp === 'joueurs'); const ennemis = equipes.filter((e) => e.camp !== 'joueurs');
+  const joueurs = equipes.filter((e) => e.camp === 'joueurs' || e.camp === 'allies');
+  const neutres = equipes.filter((e) => e.camp === 'neutres');
+  const ennemis = equipes.filter((e) => !joueurs.includes(e) && !neutres.includes(e));
   const bloc = (l, x0, y0) => l.map((_, i) => [x0 + (i % 2) - 0.5, y0 + Math.floor(i / 2) - (l.length / 4)]);
   const cibles = new Map();
   const mettre = (l, pts) => l.forEach((e, i) => cibles.set(e.k, pts[i]));
@@ -604,6 +637,9 @@ export function placer(carte, equipes, disposition = 'face', graine = 1) {
     case 'melee': mettre([...joueurs, ...ennemis], [...joueurs, ...ennemis].map(() => [cx + (r() - 0.5) * w * 0.35, cy + (r() - 0.5) * h * 0.35])); break;
     default: mettre(joueurs, joueurs.map((_, i) => [w * 0.2, (h / (joueurs.length + 1)) * (i + 1)])); mettre(ennemis, ennemis.map((_, i) => [w * 0.8, (h / (ennemis.length + 1)) * (i + 1)]));
   }
+  // Neutres : en mêlée avec tout le monde, sinon répartis sur une ligne entre les deux camps (hors du centre occupé)
+  if (disposition === 'melee') mettre(neutres, neutres.map(() => [cx + (r() - 0.5) * w * 0.35, cy + (r() - 0.5) * h * 0.35]));
+  else mettre(neutres, neutres.map((_, i) => [cx + (i % 2 ? 1 : -1) * w * 0.08, h * 0.12 + ((i * 2.5) % (h * 0.76))]));
   for (const e of equipes) {
     const [tx, ty] = cibles.get(e.k) || [cx, cy];
     const p = proche(tx, ty);

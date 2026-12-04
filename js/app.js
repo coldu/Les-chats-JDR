@@ -8,7 +8,7 @@ import {
 } from './ui.js';
 import { viewSheet } from './fiche.js';
 import { ETAPES, viewWizard, viewNiveau, etapeValide, bindValue } from './creation.js';
-import { viewLogin, viewList, viewCompte, viewCombatJoueur } from './accueil.js';
+import { signalerHeurts, viewLogin, viewList, viewCompte, viewCombatJoueur } from './accueil.js';
 import { viewGlossaire } from './glossaire.js';
 import { annoncer, avantRendu, apresRendu, echap, surveiller } from './a11y.js';
 import { chargerDonnees, donneesChargees } from './data.js';
@@ -217,7 +217,7 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
       } else {
         S.unsubs.push(store.watchCol('seances', ['joueurs', 'array-contains', u.uid], (l) => { S.seances = l; softRender(); }, err));
       }
-      S.unsubs.push(store.watchDocument('combatPublic', 'actuel', (d) => { S.combatPub = d; signalerTour(); softRender(); }, err));
+      S.unsubs.push(store.watchDocument('combatPublic', 'actuel', (d) => { S.combatPub = d; signalerTour(); signalerHeurts(); softRender(); }, err));
       S.unsubs.push(store.watchDocument('combatPublic', 'initiative', (d) => { S.initPub = d; softRender(); }, err));
       S.unsubs.push(ecouterAuras()); // cercles partagés sur la battle map
       S.unsub = store.watchCats(u, (cats) => {

@@ -2,7 +2,7 @@
 //   outils 📏 mesure, ⭕ cercle (aura, zone de sort : pour soi ou pour tous) et 🪨 terrain difficile (MD),
 //   zone de déplacement au double-clic, déplacement des jetons, zoom et glisser.
 // Chaque canvas porte data-carte="<type>" (+ data-e) ; une « source » par type fournit carte, jetons et règles.
-import { coutCase, coutChemin, METRES_PAR_CASE, MODES, prolongerChemin, resteMetres, VITESSE_MOYENNE, vitesseMode, zoneDeplacement, zoneRestante } from './carte.js';
+import { couche, coucheEnMode, coutCase, coutChemin, hostiles, METRES_PAR_CASE, MODES, prolongerChemin, resteMetres, VITESSE_MOYENNE, vitesseMode, zoneDeplacement, zoneRestante } from './carte.js';
 import { dessinerCarte } from './carte-rendu.js';
 import { actions, apresRendus, esc, S, toast } from './ui.js';
 import { store } from './store.js';
@@ -73,10 +73,12 @@ async function basculerCercle(cv, src, st, p) {
 // Options de déplacement du combattant choisi : mode choisi (s'il a cette vitesse), ennemis valides infranchissables
 function optionsDe(st, src, choisi, par) {
   const mode = vitesseMode(par.vitesses, st.mode) > 0 ? st.mode : Object.keys(MODES).find((m) => vitesseMode(par.vitesses, m) > 0) || 'marche';
-  const bloquants = src.jetons.filter((x) => x.k !== choisi.k && x.camp !== choisi.camp && !x.ko);
-  return { mode, ignore: !!par.ignore, bonus: Number(par.bonus) || 0, bloquants };
+  // Seuls ceux de la même couche (sol, ou même altitude en vol) gênent le passage
+  const niveau = coucheEnMode(choisi, mode);
+  const bloquants = src.jetons.filter((x) => x.k !== choisi.k && hostiles(x.camp, choisi.camp) && !x.ko && couche(x) === niveau);
+  return { mode, ignore: !!par.ignore, bonus: Number(par.bonus) || 0, bloquants, niveau };
 }
-const autresQue = (src, choisi) => src.jetons.filter((x) => x.k !== choisi.k);
+const autresQue = (src, choisi, o) => src.jetons.filter((x) => x.k !== choisi.k && (o?.niveau == null || couche(x) === o.niveau));
 
 // ── Dessin ──
 function dessiner(cv) {
@@ -93,7 +95,7 @@ function dessiner(cv) {
   if (st.modeK !== selK) { st.modeK = selK; st.mode = 'marche'; } // nouveau combattant : on repart à pied
   const o = par && optionsDe(st, src, choisi, par);
   if (par) {
-    extra.zone = zoneRestante(src.carte, par.chemin, par.vitesses, autresQue(src, choisi), o);
+    extra.zone = zoneRestante(src.carte, par.chemin, par.vitesses, autresQue(src, choisi, o), o);
     extra.double = (c) => coutCase(c, o) === 2; // jaune : coûte double dans ce mode
     extra.chemin = par.chemin; extra.depart = choisi; extra.rayon = 0; extra.titre = `${choisi.nom}${o.mode !== 'marche' ? ` (${MODES[o.mode].split(' ')[1].toLowerCase()})` : ''}`;
     extra.reste = resteMetres(src.carte, par.chemin, par.vitesses, o); extra.total = vitesseMode(par.vitesses, o.mode) + o.bonus;
@@ -104,6 +106,7 @@ function dessiner(cv) {
   }
   if (!extra.chemin) extra.chemin = src.fil?.(); // trajet du combattant actif, visible de tous
   if (st.a) extra.mesure = { a: st.a, b: st.b || st.a };
+  extra.traces = src.traces?.() || [];
   const jetons = src.jetons.map((x) => ({ ...x, sel: x.sel || selK === x.k }));
   cv.dataset.case = dessinerCarte(cv, src.carte, jetons, () => dessiner(cv), extra);
   const aide = cv.closest('.carte-bloc')?.querySelector('.carte-aide');
@@ -181,7 +184,8 @@ document.addEventListener('click', (e) => {
   const par = choisi && src.parcours?.(choisi);
   st.cercle = null;
   if (par) {
-    const chemin = prolongerChemin(src.carte, par.chemin, p, par.vitesses, autresQue(src, choisi), optionsDe(st, src, choisi, par));
+    const o = optionsDe(st, src, choisi, par);
+    const chemin = prolongerChemin(src.carte, par.chemin, p, par.vitesses, autresQue(src, choisi, o), o);
     if (chemin) { if (st.sel !== src.auto?.()) st.sel = null; return src.deplacer(selK, p.x, p.y, chemin); }
     if (!src.libre) { toast('Hors de portée : pas assez de déplacement, ou un ennemi barre le passage.'); return; }
   }

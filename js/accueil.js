@@ -1,4 +1,5 @@
 // Connexion, liste « Mes chats », compte et combat vu par les joueurs.
+import { badgeCamp, campJeton, volApres } from './carte.js';
 import { carteDe } from './carte-rendu.js';
 import { blocCarte, dessinerCartes, sourceCarte } from './carte-interaction.js';
 import { store } from './store.js';
@@ -94,11 +95,11 @@ export function viewCombatJoueur() {
     </div><aside class="cj-liste stack" aria-label="Ordre d'initiative">${cb.combattants.map((k, i) => {
       const moi = k.type === 'chat' && mes.has(k.catId);
       const ratio = k.type === 'chat' ? Math.max(0, k.pv / (k.max || 1)) : null;
-      return `<div class="card combattant ${k.type} ${i === cb.tour ? 'actif' : ''} ${moi ? 'moi' : ''} ${k.type === 'monstre' && k.etat === 'Hors de combat' ? 'ko' : ''}">
+      return `<div class="card combattant ${k.type} camp-${campJeton(k)} ${i === cb.tour ? 'actif' : ''} ${moi ? 'moi' : ''} ${k.type === 'monstre' && k.etat === 'Hors de combat' ? 'ko' : ''}">
         <div class="row nowrap gap-7">
           <span class="cbt-init" title="Ordre de passage">${i + 1}</span>
           <img loading="lazy" decoding="async" class="cbt-portrait" src="${esc(vignette(k.img) || 'assets/inconnu.svg')}" alt="">
-          <span class="grow"><b>${esc(k.nom)}</b>${moi ? ' <span class="badge chat">toi</span>' : ''}<br>
+          <span class="grow"><b>${esc(k.nom)}</b>${moi ? ' <span class="badge chat">toi</span>' : ''}${badgeCamp(k)}${k.vol ? ` <span class="badge" title="En vol">🕊 ${(k.alt || 1) * 3} m</span>` : ''}<br>
             <span class="muted small">${k.type === 'chat' ? `PV ${k.pv}/${k.max}${k.temp ? ` <span class="gold">+${k.temp} temp.</span>` : ''}${k.humain ? ' · 🧍' : ' · 🐈'}` : esc(k.etat)}</span></span>
           ${moi ? `<a class="btn sm" href="#/chat/${k.catId}">Ma fiche</a>` : ''}
         </div>
@@ -182,12 +183,13 @@ sourceCarte('public', () => {
   return {
     carte: carteDe(cb.carte),
     jetons: cb.combattants.map((k, i) => ({ k, i })).filter(({ k }) => k.pos).map(({ k, i }) => ({
-      k: k.k, x: k.pos.x, y: k.pos.y, nom: k.nom, camp: k.type === 'chat' ? 'joueurs' : 'ennemis', img: vignette(k.img) || null, catId: k.catId,
+      k: k.k, x: k.pos.x, y: k.pos.y, nom: k.nom, camp: campJeton(k), vol: !!k.vol, alt: k.alt, img: vignette(k.img) || null, catId: k.catId,
       chemin: k.chemin?.length ? k.chemin : [k.depart || k.pos],
       actif: i === cb.tour, ko: k.type === 'chat' ? k.pv <= 0 : k.etat === 'Hors de combat', etats: k.etats || [],
       lettre: (k.nom || '?').slice(0, 2).toUpperCase(), num: (k.nom || '').match(/(\d+)$/)?.[1] || '',
     })),
     combat: String(cb.debut || 0),
+    traces: () => cb.traces || [],
     vitesse,
     cercle: (j) => mes.has(j.catId),
     // Son chat est sélectionné d'office pendant son tour : zone restante en bleu, un clic sur une case le déplace
@@ -202,11 +204,24 @@ sourceCarte('public', () => {
     // Le MD reçoit le trajet, le vérifie et l'applique ; en attendant, le jeton bouge tout de suite ici
     deplacer: (k, x, y, chemin) => {
       const z = cb.combattants.find((v) => v.k === k); if (!z) return;
-      z.pos = { x, y }; z.chemin = chemin; dessinerCartes();
+      z.pos = { x, y }; z.chemin = chemin; z.vol = volApres(chemin, z.vol); dessinerCartes();
       envoyerTour(z, {});
     },
   };
 });
+
+// Un de mes chats a heurté quelque chose d'invisible (trace posée par le MD) : on le dit une seule fois
+const heurtsVus = new Set();
+export function signalerHeurts() {
+  const cb = S.combatPub; if (!cb?.actif) return;
+  const mes = new Set(S.cats.filter((c) => c.ownerUid === S.user?.uid).map((c) => c.id));
+  for (const x of cb.traces || []) {
+    const cle = `${x.catId}:${x.t}`;
+    if (heurtsVus.has(cle)) continue;
+    heurtsVus.add(cle);
+    if (mes.has(x.catId)) toast('Quelque chose vous barre le passage…');
+  }
+}
 
 // Demande au MD (collection « deplacements ») : trajet du tour, et éventuellement fin du tour
 function envoyerTour(z, plus) {

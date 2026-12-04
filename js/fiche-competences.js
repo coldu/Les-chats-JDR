@@ -70,7 +70,7 @@ export function pageComp(c, canEdit) {
   const formCap = (x = {}) => `
     <div class="inv-form">
       <input type="text" id="rNom" value="${esc(x.nom)}" placeholder="Nom, ou choisis un don${c.classe === 'occultiste' ? ', une manifestation' : ''}${c.classe === 'guerrier' ? ', une manœuvre' : ''}…" list="optionsCap" data-act-change="capPick" data-id="${c.id}" autocomplete="off">
-      <datalist id="optionsCap">${optionsDe(c).map((o) => `<option value="${esc(o.nom)}">${esc(TYPES_OPTION[o.type])}${o.prereq ? ` · ${esc(o.prereq)}` : ''}</option>`).join('')}</datalist>
+      <datalist id="optionsCap">${optionsDe(c).map((o) => `<option value="${esc(o.nom)}" label="${esc(o.nom)} · ${esc(TYPES_OPTION[o.type])}${o.prereq ? ` · ${esc(o.prereq)}` : ''}"></option>`).join('')}</datalist>
       <p class="muted small m-3-0" id="rPrereq">${x.prereq ? `Prérequis : ${esc(x.prereq)}` : ''}</p>
       <div class="row nowrap mt-5">
         <label class="grow small"><span class="muted">Source</span><input type="text" id="rSource" value="${esc(x.source)}" placeholder="Moine 2, don, objet…"></label>
